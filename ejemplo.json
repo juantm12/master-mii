@@ -1,0 +1,73 @@
+{
+  "nota": "Datos inventados para la versión de prueba. Los días van contados desde hoy: 2 es pasado mañana y -9, hace nueve días. Las clases se repiten cada semana (dia 0 = lunes).",
+  "diario": {"hora": "06:38", "campus": "ok", "wuolah": "ok"},
+  "clases": {
+    "desde": -98,
+    "hasta": 23,
+    "semana": [
+      {"dia": 0, "hora": "16:00", "sigla": "AyC", "titulo": "T4 · GRAFCET: ejercicios de repaso"},
+      {"dia": 0, "hora": "18:00", "sigla": "TQ", "titulo": "T6 · Balances de energía con reacción"},
+      {"dia": 1, "hora": "16:00", "sigla": "SEI", "titulo": "T3 · Acondicionamiento de señal"},
+      {"dia": 1, "hora": "18:00", "sigla": "TE", "titulo": "T5 · Líneas de media tensión", "asiste": false},
+      {"dia": 2, "hora": "16:00", "sigla": "SIF", "titulo": "T4 · Células de fabricación flexible"},
+      {"dia": 2, "hora": "18:00", "sigla": "TM", "titulo": "T5 · Vibraciones con un grado de libertad"},
+      {"dia": 3, "hora": "16:00", "sigla": "TQ", "titulo": "Práctica 2 en el laboratorio", "choque": true},
+      {"dia": 3, "hora": "16:00", "sigla": "SEI", "titulo": "Práctica 3: amplificador de instrumentación", "choque": true},
+      {"dia": 4, "hora": "16:00", "sigla": "AyC", "titulo": "Práctica 5: autómata programable", "asiste": false}
+    ]
+  },
+  "eventos": [
+    {"dia": -61, "hora": "23:59", "sigla": "SEI", "tipo": "entrega", "titulo": "Memoria de la práctica 1"},
+    {"dia": -52, "hora": "16:00", "sigla": "TE", "tipo": "parcial", "titulo": "Primer parcial"},
+    {"dia": -46, "hora": "23:59", "sigla": "AyC", "tipo": "entrega", "titulo": "Ejercicios de GRAFCET"},
+    {"dia": -38, "hora": "18:00", "sigla": "TM", "tipo": "parcial", "titulo": "Primer parcial"},
+    {"dia": -30, "hora": "23:59", "sigla": "TQ", "tipo": "entrega", "titulo": "Relación de problemas del bloque 1"},
+    {"dia": -18, "hora": "23:59", "sigla": "SIF", "tipo": "entrega", "titulo": "Informe de la visita a fábrica"},
+    {"dia": -9, "hora": "23:59", "sigla": "TM", "tipo": "entrega", "titulo": "Diseño de un eje a fatiga"},
+    {"dia": 2, "hora": "23:59", "sigla": "SEI", "tipo": "entrega", "titulo": "Memoria de la práctica 3: amplificador de instrumentación"},
+    {"proximo": 5, "tipo": "festivo", "titulo": "Día no lectivo"},
+    {"dia": 6, "hora": "23:59", "sigla": "AyC", "tipo": "entrega", "titulo": "Proyecto de automatización: primera versión"},
+    {"dia": 13, "hora": "23:59", "sigla": "TQ", "tipo": "entrega", "titulo": "Relación de problemas del bloque 3"},
+    {"dia": 10, "hora": "16:00", "sigla": "SIF", "tipo": "examen", "titulo": "Examen final · 1ª convocatoria"},
+    {"dia": 15, "hora": "10:00", "sigla": "TQ", "tipo": "examen", "titulo": "Examen final · 1ª convocatoria"},
+    {"dia": 19, "hora": "16:00", "sigla": "AyC", "tipo": "examen", "titulo": "Examen final · 1ª convocatoria"},
+    {"dia": 23, "hora": "10:00", "sigla": "SEI", "tipo": "examen", "titulo": "Examen final · 1ª convocatoria"},
+    {"dia": 27, "hora": "16:00", "sigla": "TE", "tipo": "examen", "titulo": "Examen final · 1ª convocatoria"},
+    {"dia": 31, "hora": "10:00", "sigla": "TM", "tipo": "examen", "titulo": "Examen final · 1ª convocatoria"},
+    {"dia": 46, "hora": "16:00", "sigla": "SIF", "tipo": "examen", "titulo": "Examen final · 2ª convocatoria"},
+    {"dia": 48, "hora": "10:00", "sigla": "TQ", "tipo": "examen", "titulo": "Examen final · 2ª convocatoria"},
+    {"dia": 50, "hora": "16:00", "sigla": "AyC", "tipo": "examen", "titulo": "Examen final · 2ª convocatoria"},
+    {"dia": 52, "hora": "10:00", "sigla": "SEI", "tipo": "examen", "titulo": "Examen final · 2ª convocatoria"},
+    {"dia": 54, "hora": "16:00", "sigla": "TE", "tipo": "examen", "titulo": "Examen final · 2ª convocatoria"},
+    {"dia": 57, "hora": "10:00", "sigla": "TM", "tipo": "examen", "titulo": "Examen final · 2ª convocatoria"}
+  ],
+  "plan": [
+    {"desde": 30, "minutos": 30, "sigla": "SEI", "titulo": "Entrega: Memoria de la práctica 3: amplificador de instrumentación", "motivo": "Vence en 2 días, a las 23:59"},
+    {"desde": 30, "minutos": 2, "sigla": "TQ", "titulo": "Sube tus apuntes de hoy (T6 · Balances de energía con reacción)", "motivo": "Después de clase, foto o escaneo a Apuntes_Mano", "hecha": true},
+    {"desde": 60, "minutos": 25, "sigla": "SIF", "titulo": "2 ejercicios tipo examen de T4 · Células de fabricación flexible", "motivo": "Peso 30 % · examen en 10 días · visto en clase esta semana"},
+    {"desde": 90, "minutos": 20, "sigla": "TQ", "titulo": "Lee y resume T6 · Balances de energía con reacción", "motivo": "Peso 25 % · examen en 15 días"},
+    {"desde": 90, "minutos": 10, "sigla": "AyC", "titulo": "Repaso rápido de T4 · GRAFCET", "motivo": "Peso 20 % · examen en 19 días"},
+    {"desde": 120, "minutos": 25, "sigla": "TE", "titulo": "Problemas resueltos de T5 · Líneas de media tensión", "motivo": "Peso 35 % · examen en 27 días"}
+  ],
+  "novedades": [
+    {"fuente": "campus", "tipo": "aviso", "sigla": "SIF", "titulo": "El examen será en el aula 2.14", "seccion": "Avisos", "dia": 0},
+    {"fuente": "campus", "tipo": "aviso", "sigla": "TM", "titulo": "La tutoría del jueves pasa al viernes a la misma hora", "seccion": "Avisos", "dia": -1},
+    {"fuente": "correo", "tipo": "correo", "sigla": null, "titulo": "Recordatorio: encuesta de docencia del primer cuatrimestre", "seccion": "Secretaría", "dia": -1, "hora": "10:12"},
+    {"fuente": "campus", "tipo": "tarea", "sigla": "AyC", "titulo": "Proyecto de automatización: primera versión", "seccion": "Prácticas", "dia": -2, "hora": "09:30"},
+    {"fuente": "campus", "tipo": "tarea", "sigla": "TQ", "titulo": "Relación de problemas del bloque 3", "seccion": "Bloque 3", "dia": -3, "hora": "12:05"},
+    {"fuente": "campus", "tipo": "cuestionario", "sigla": "TE", "titulo": "Autoevaluación del tema 5", "seccion": "Tema 5", "dia": -4, "hora": "17:20"},
+    {"fuente": "campus", "tipo": "archivo", "sigla": "TQ", "titulo": "Tema 6 · Balances de energía con reacción.pdf", "seccion": "Bloque 3", "dia": -1, "hora": "18:40"},
+    {"fuente": "campus", "tipo": "archivo", "sigla": "SEI", "titulo": "Guion de la práctica 3.pdf", "seccion": "Prácticas", "dia": -2, "hora": "11:15"},
+    {"fuente": "campus", "tipo": "archivo", "sigla": "SIF", "titulo": "Examen de enero de otro curso.pdf", "seccion": "Exámenes", "dia": -2, "hora": "08:50"},
+    {"fuente": "campus", "tipo": "enlace", "sigla": "AyC", "titulo": "Simulador de GRAFCET", "seccion": "Material de apoyo", "dia": -3, "hora": "16:10"},
+    {"fuente": "campus", "tipo": "archivo", "sigla": "TM", "titulo": "Formulario de vibraciones.pdf", "seccion": "Tema 5", "dia": -3, "hora": "13:00"},
+    {"fuente": "campus", "tipo": "archivo", "sigla": "TE", "titulo": "Catálogo de conductores.pdf", "seccion": "Tema 5", "dia": -4, "hora": "19:25"},
+    {"fuente": "campus", "tipo": "carpeta", "sigla": "SIF", "titulo": "Presentaciones de las visitas", "seccion": "Seminarios", "dia": -5, "hora": "10:00"},
+    {"fuente": "campus", "tipo": "archivo", "sigla": "TQ", "titulo": "Relación 3 resuelta.pdf", "seccion": "Bloque 3", "dia": -5, "hora": "20:30"},
+    {"fuente": "campus", "tipo": "pagina", "sigla": "SEI", "titulo": "Preguntas frecuentes del laboratorio", "seccion": "Prácticas", "dia": -6, "hora": "09:00"}
+  ],
+  "cambios": [
+    {"dia": 3, "hora": "18:00", "sigla": "TM", "texto": "pasa al aula 3.07"},
+    {"dia": 5, "hora": "16:00", "sigla": "SIF", "texto": "clase nueva: repaso para el examen"}
+  ]
+}
