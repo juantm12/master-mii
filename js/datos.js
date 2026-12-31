@@ -1,0 +1,121 @@
+// Los datos de verdad. Están en el repositorio PRIVADO de GitHub y los lee este iPhone con una clave de solo lectura
+// que se pega una vez. La clave y la última copia se guardan solo en este iPhone; esta página pública no lleva nada.
+//   datos-iphone/datos.json   lo del PC: calendario, horario, plan y novedades (movil/exportar.py)
+//   movil/novedades.json      lo del escaneo de cada mañana en la nube, si está
+import { GRUPOS } from "../generado/escritorio.js";
+import { diasEntre, iso, leer } from "./fechas.js";
+
+const REPOSITORIO = "https://api.github.com/repos/juantm12/asistente-master/contents/";
+const CLAVE = "mii.clave", COPIA = "mii.copia", MIO = "mii.mio";
+const PATRON = /^github_pat_\w{20,}$/;
+
+/** Para crear la clave: el formulario de GitHub, con todo relleno menos el repositorio, que no deja. */
+export const CREAR_CLAVE = "https://github.com/settings/personal-access-tokens/new?name=M%C3%A1ster%20MII%20iPhone"
+  + "&description=Solo%20lectura%2C%20para%20la%20app%20del%20iPhone&expires_in=366&contents=read";
+
+const abrir = (caja, si_no) => { try { return JSON.parse(localStorage.getItem(caja)) ?? si_no; } catch { return si_no; } };
+const guardar = (caja, valor) => localStorage.setItem(caja, JSON.stringify(valor));
+
+export const hayClave = () => localStorage.getItem(CLAVE) !== null;
+export const copia = () => abrir(COPIA, null);
+/** Lo que marcas en el iPhone (tareas hechas, novedades vistas, tu horario): de momento, solo se queda aquí. */
+export const mio = () => ({ hechas: {}, vistas: [], minutos: null, escenario: null, ...abrir(MIO, {}) });
+export const guardarMio = (cambios) => guardar(MIO, { ...mio(), ...cambios });
+
+export function olvidar() {
+  for (const caja of [CLAVE, COPIA, MIO]) localStorage.removeItem(caja);
+}
+
+export class Fallo extends Error {}
+
+async function pedir(rama, archivo, clave) {
+  let r;
+  try {
+    r = await fetch(`${REPOSITORIO}${archivo}?ref=${rama}`, { cache: "no-store",
+      headers: { Authorization: `Bearer ${clave}`, Accept: "application/vnd.github.raw+json" } });
+  } catch { throw new Fallo("Sin conexión"); }
+  if (r.status === 401) throw new Fallo("La clave no vale o ha caducado");
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Fallo(`GitHub no responde bien (${r.status})`);
+  try { return await r.json(); } catch { throw new Fallo("Los datos han llegado a medias"); }
+}
+
+/** Trae lo último y lo guarda. Con `nueva`, prueba esa clave y solo se la queda si funciona. */
+export async function traer(nueva = null) {
+  const clave = nueva === null ? localStorage.getItem(CLAVE) : nueva.trim();
+  if (!PATRON.test(clave ?? "")) throw new Fallo("Eso no parece la clave: empieza por «github_pat_»");
+  const [pc, nube] = await Promise.all([pedir("datos-iphone", "datos.json", clave),
+    pedir("movil", "novedades.json", clave).catch(() => null)]); // sin la nube también vale: queda lo del PC
+  if (!pc) throw new Fallo("La clave no llega a tus datos: revisa que hayas elegido «asistente-master» y «Contents»");
+  const antes = copia();
+  const nueva_copia = { pc, nube: nube ?? antes?.nube ?? null, traido: new Date().toISOString(),
+    acumuladas: acumular(antes?.acumuladas ?? [], nube) };
+  const cambia = antes?.pc.generado !== pc.generado || antes?.nube?.generado !== nueva_copia.nube?.generado;
+  if (nueva !== null) localStorage.setItem(CLAVE, clave);
+  guardar(COPIA, nueva_copia);
+  return cambia;
+}
+
+/** La nube solo cuenta lo nuevo de cada día: aquí se juntan, para no perder las de un día que no abras la app. */
+export function acumular(antes, nube) {
+  const nuevas = (nube?.novedades ?? []).filter((n) => n.fuente === "campus").map((n) => ({ id: `${n.fuente}|${n.id}`,
+    fuente: n.fuente, tipo: n.tipo, sigla: n.sigla, titulo: n.titulo, seccion: n.seccion, url: n.url,
+    fecha: (n.fecha ?? "").slice(0, 16) }));
+  const ids = new Set(nuevas.map((n) => n.id));
+  return [...nuevas, ...antes.filter((n) => !ids.has(n.id))].slice(0, 300);
+}
+
+// ---- Juntarlo todo en lo que pintan las pantallas
+
+/** Si vas a esa clase, según tu horario: core/horario.py (vas_a_clase). */
+export function asistencia(horario, modos) {
+  const tipos = new Map(horario.eventos.filter((e) => ["clase", "practica"].includes(e.tipo) && e.s)
+    .map((e) => [`${e.d}T${e.s} ${e.sub}`, e.tipo]));
+  return (e) => {
+    const modo = modos[e.sigla] ?? "todo";
+    if (e.tipo !== "clase" || !e.sigla || modo === "todo") return true;
+    return modo === "practicas" && tipos.get(`${e.inicio} ${e.sigla}`) === "practica";
+  };
+}
+
+/** Las entregas que ve la nube mandan sobre las del PC (que puede llevar días sin entrar en el Campus). */
+export function juntarPlazos(eventos, nube) {
+  const juntos = [...eventos];
+  for (const n of nube?.proximas_entregas ?? []) {
+    if (n.tipo !== "entrega") continue; // los exámenes salen del calendario del PC
+    const nuevo = { sigla: n.sigla, tipo: n.tipo, titulo: n.titulo, inicio: n.inicio.slice(0, 16), choque: false, url: n.url };
+    const i = juntos.findIndex((e) => e.tipo === "entrega" && (n.url ? e.url === n.url
+      : e.sigla === n.sigla && e.titulo === n.titulo));
+    if (i < 0) juntos.push(nuevo); else juntos[i] = nuevo;
+  }
+  return juntos.sort((a, b) => (a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : 0));
+}
+
+const PRIORIDAD = [GRUPOS.Avisos, GRUPOS.Correo, GRUPOS.Tareas]; // como en Hoy: después, el material
+const prioridad = (n) => { const i = PRIORIDAD.findIndex((g) => g.includes(n.tipo)); return i < 0 ? 3 : i; };
+
+/** El más reciente de los dos escaneos, para «Último escaneo automático». */
+function ultimoEscaneo(pc, nube) {
+  if (!nube || (pc.diario && Date.parse(pc.diario.fecha) > Date.parse(nube.generado) && pc.diario.campus === "ok")) return pc.diario;
+  return { fecha: nube.generado, campus: nube.fuentes?.campus?.estado, wuolah: nube.fuentes?.wuolah?.estado };
+}
+
+export function resolver({ pc, nube, acumuladas }, marcas, ahora) {
+  const hoy = iso(ahora);
+  const modos = (marcas.escenario ?? pc.horario.escenario).modos;
+  const asiste = asistencia(pc.horario, modos);
+  const fuera = new Set([...pc.vistas, ...marcas.vistas]), delPc = new Set(pc.novedades.map((n) => n.id));
+  const hechas = new Set(marcas.hechas[hoy] ?? []);
+  const minutos = marcas.minutos ?? pc.minutos;
+  return {
+    diario: ultimoEscaneo(pc, nube),
+    eventos: juntarPlazos(pc.eventos, nube).map((e) => ({ ...e, asiste: asiste(e) })),
+    minutos,
+    planes: Object.fromEntries(Object.entries(pc.planes[hoy] ?? {}).map(([m, tareas]) =>
+      [m, tareas.map((t) => ({ ...t, id: `${t.sigla}|${t.titulo}`, hecha: hechas.has(`${t.sigla}|${t.titulo}`) }))])),
+    novedades: [...acumuladas.filter((n) => !delPc.has(n.id)), ...pc.novedades].filter((n) => !fuera.has(n.id))
+      .sort((a, b) => prioridad(a) - prioridad(b)),
+    cambios: pc.cambios,
+    viejo: diasEntre(leer(pc.generado), ahora),
+  };
+}

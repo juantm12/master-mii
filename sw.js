@@ -4,10 +4,13 @@ const GUARDADO = "master-mii";
 const ESPERA = 4000; // ms: con mala cobertura, a partir de ahí se abre lo guardado
 const ARCHIVOS = [
   "./", "app.css", "ejemplo.json", "manifest.webmanifest",
-  "generado/escritorio.js", "generado/estilos.css",
+  "generado/escritorio.js", "generado/estilos.css", "generado/horario.js",
   "iconos/icono-180.png", "iconos/icono-192.png", "iconos/icono-512.png",
-  "js/app.js", "js/componentes.js", "js/cronograma.js", "js/ejemplo.js", "js/eventos.js", "js/fechas.js", "js/hoy.js",
-  "letras/iconos.woff2", "letras/source-sans-cursiva.woff2", "letras/source-sans.woff2",
+  "js/app.js", "js/componentes.js", "js/conectar.js", "js/cronograma.js", "js/datos.js", "js/ejemplo.js", "js/eventos.js",
+  "js/fechas.js", "js/horario.js", "js/hoy.js",
+  "letras/barlow-condensed-500.woff2", "letras/barlow-condensed-600.woff2", "letras/barlow-condensed-700.woff2",
+  "letras/ibm-plex-mono-400.woff2", "letras/ibm-plex-mono-500.woff2", "letras/ibm-plex-mono-600.woff2",
+  "letras/ibm-plex-sans.woff2", "letras/iconos.woff2", "letras/source-sans-cursiva.woff2", "letras/source-sans.woff2",
 ];
 
 self.addEventListener("install", (e) => {

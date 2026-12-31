@@ -1,16 +1,20 @@
 // La app: la barra de abajo (las siete pestañas del PC: cuatro, y las otras tres en «Más») y qué pantalla se ve.
+// Sin clave enseña Hoy con datos inventados; con ella, los de verdad: primero la copia guardada y, en cuanto llega, lo último.
 import { PESTANAS } from "../generado/escritorio.js";
-import { cabecera, escapar, pendiente, simbolo } from "./componentes.js";
+import { aviso, boton, cabecera, escapar, pendiente, simbolo } from "./componentes.js";
+import * as conectar from "./conectar.js";
+import * as misDatos from "./datos.js";
 import { resolver } from "./ejemplo.js";
-import { iso } from "./fechas.js";
+import { corta, diasEntre, hora, iso, leer } from "./fechas.js";
+import * as horario from "./horario.js";
 import * as hoy from "./hoy.js";
 
-const VERSION = "0.1";
+const VERSION = "0.2";
 const MAS = { icono: "more_horiz", nombre: "Más" };
 const BARRA = [...PESTANAS.slice(0, 4), MAS];
 const EN_MAS = PESTANAS.slice(4);
+const CADA = 10 * 60e3; // al volver a la app, mira si hay algo nuevo como mucho cada diez minutos
 const LLEGAN = { // qué traerá cada pestaña y cuándo: el plan acordado
-  Horario: ["Fase 1", "Tu semana de clases, igual que en el PC: a cuáles vas, a cuáles no y las que chocan."],
   Asignatura: ["Fase 2", "La ficha de cada asignatura: temas y su peso, cómo se evalúa, temario del Campus y plazos."],
   Apuntes: ["Fase 2", "Tus apuntes ya analizados, por temas, para leerlos en el móvil."],
 };
@@ -18,7 +22,7 @@ const LLEGAN = { // qué traerá cada pestaña y cuándo: el plan acordado
 const pantalla = document.getElementById("pantalla");
 const barra = document.getElementById("barra");
 const mensaje = document.getElementById("mensaje");
-let actual = "Hoy", dia = null, montada = null, temporizador = 0;
+let actual = "Hoy", dia = null, montada = null, temporizador = 0, mirado = 0, fallo = "";
 const donde = {}; // por dónde ibas en cada pestaña
 
 function avisar(texto) {
@@ -28,12 +32,49 @@ function avisar(texto) {
   temporizador = setTimeout(() => mensaje.classList.remove("visible"), 3500);
 }
 
+const invitacion = () => aviso("science", "Estos datos son inventados, para ver el aspecto.")
+  + `<div class="tarjeta-app invitacion">${boton("conectar", "link", "Conecta tus datos de verdad")}</div>`;
+
+/** Guarda en el iPhone lo que marcas en Hoy. */
+function anotar({ minutos, tarea, hecha, vistas }) {
+  const mio = misDatos.mio(), hoyIso = iso(new Date());
+  if (minutos) mio.minutos = minutos;
+  if (vistas) mio.vistas = [...new Set([...mio.vistas, ...vistas])];
+  if (tarea) {
+    const lista = new Set(mio.hechas[hoyIso] ?? []);
+    if (hecha) lista.add(tarea); else lista.delete(tarea);
+    mio.hechas = { [hoyIso]: [...lista] }; // las de otros días ya no hacen falta
+  }
+  misDatos.guardarMio(mio);
+}
+
+function notaDeHoy(viejo) {
+  if (fallo) return aviso("cloud_off", `${fallo}. Esto es lo último que se guardó en el iPhone.`);
+  return viejo > 7 ? aviso("update", `Tu calendario y tu plan llevan ${viejo} días sin traerse del PC.`) : "";
+}
+
 async function pintarHoy() {
-  const ahora = new Date();
-  const ejemplo = await (await fetch("ejemplo.json")).json();
-  if (actual !== "Hoy") return; // se ha cambiado de pestaña mientras cargaba
+  const ahora = new Date(), copia = misDatos.copia();
+  if (copia) {
+    const datos = misDatos.resolver(copia, misDatos.mio(), ahora);
+    montada = hoy.montar(pantalla, datos, ahora, avisar, { anotar, nota: notaDeHoy(datos.viejo) });
+  } else {
+    const ejemplo = await (await fetch("ejemplo.json")).json();
+    if (actual !== "Hoy") return; // se ha cambiado de pestaña mientras cargaba
+    montada = hoy.montar(pantalla, resolver(ejemplo, ahora), ahora, avisar, { nota: invitacion() });
+  }
   dia = iso(ahora);
-  montada = hoy.montar(pantalla, resolver(ejemplo, ahora), ahora, avisar);
+}
+
+function pintarHorario() {
+  const copia = misDatos.copia();
+  if (!copia) {
+    pantalla.innerHTML = cabecera("Horario", "Tu semana de clases, igual que en el PC") + `<div class="tarjeta-app invitacion">`
+      + `${boton("conectar", "link", "Conecta tus datos de verdad")}</div>`;
+    return;
+  }
+  const escenario = misDatos.mio().escenario ?? copia.pc.horario.escenario;
+  horario.montar(pantalla, { ...copia.pc.horario, escenario }, new Date(), (nuevo) => misDatos.guardarMio({ escenario: nuevo }));
 }
 
 function pintarPendiente(nombre) {
@@ -41,8 +82,20 @@ function pintarPendiente(nombre) {
   pantalla.innerHTML = cabecera(nombre, "Todavía no está en el iPhone") + pendiente(nombre, fase, texto);
 }
 
+function cuandoFue(fecha) {
+  const dias = diasEntre(fecha, new Date());
+  return `${["hoy", "ayer"][dias] ?? corta(fecha)} a las ${hora(fecha)}`;
+}
+
 function pintarMas() {
-  pantalla.innerHTML = cabecera("Más", "Las otras pestañas de la app del PC") + `<div class="tarjeta filas">${EN_MAS.map((p) =>
+  const copia = misDatos.copia();
+  const datos = copia ? `<div class="tarjeta-app"><div class="etiqueta"><span>Tus datos</span></div>`
+    + `<p class="caption">Del PC: ${cuandoFue(leer(copia.pc.generado))}<br>Del escaneo en la nube: `
+    + `${copia.nube ? cuandoFue(new Date(copia.nube.generado)) : "todavía no llega"}<br>Traídos: ${cuandoFue(new Date(copia.traido))}</p>`
+    + `${fallo ? `<p class="fallo">${escapar(fallo)}.</p>` : ""}<div class="pie-tarjeta">${boton("actualizar", "refresh", "Actualizar")}`
+    + `${boton("conectar", "key", "Cambiar la clave")}</div>${boton("olvidar", "delete", "Quitar mis datos de este iPhone")}</div>`
+    : `<div class="tarjeta-app invitacion">${boton("conectar", "link", "Conecta tus datos de verdad")}</div>`;
+  pantalla.innerHTML = cabecera("Más", "Las otras pestañas de la app del PC") + datos + `<div class="tarjeta filas">${EN_MAS.map((p) =>
     `<div class="fila">${simbolo(p.icono)}<span>${escapar(p.nombre)}</span><span class="tipo">Fase 2</span></div>`).join("")}</div>`
     + `<p class="pie">Máster MII para iPhone · versión ${VERSION}, de prueba</p>`;
 }
@@ -56,11 +109,39 @@ async function ir(nombre) {
     if (b.dataset.pestana === nombre) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
-  if (nombre === "Hoy") await pintarHoy();
-  else if (nombre === "Más") pintarMas();
-  else pintarPendiente(nombre);
+  await pintar();
   scrollTo(0, donde[nombre] ?? 0);
 }
+
+async function pintar() {
+  if (actual === "Hoy") await pintarHoy();
+  else if (actual === "Horario") pintarHorario();
+  else if (actual === "Más") pintarMas();
+  else if (actual === "Conectar") conectar.montar(pantalla, () => { fallo = ""; mirado = Date.now(); avisar("Conectado"); ir("Hoy"); });
+  else pintarPendiente(actual);
+}
+
+/** Trae lo último. Si ha cambiado algo (o el aviso de que no hay conexión), rehace la pantalla sin moverla de sitio. */
+async function actualizar({ aMano = false } = {}) {
+  if (!misDatos.hayClave()) return;
+  mirado = Date.now();
+  const antes = fallo;
+  let cambia = false;
+  try { cambia = await misDatos.traer(); fallo = ""; } catch (error) { fallo = error.message; }
+  if (aMano) avisar(fallo || (cambia ? "Datos actualizados" : "Ya tenías lo último"));
+  if ((cambia || antes !== fallo || aMano) && ["Hoy", "Horario", "Más"].includes(actual)) {
+    const sitio = scrollY;
+    await pintar();
+    scrollTo(0, sitio);
+  }
+}
+
+const acciones = {
+  conectar: () => ir("Conectar"),
+  actualizar: () => actualizar({ aMano: true }),
+  olvidar: () => { misDatos.olvidar(); fallo = ""; avisar("Quitados. Si quieres anular también la clave, bórrala en GitHub"); ir("Hoy"); },
+};
+pantalla.addEventListener("click", (toque) => acciones[toque.target.closest?.("[data-accion]")?.dataset.accion]?.());
 
 barra.innerHTML = BARRA.map((p) => `<button type="button" data-pestana="${escapar(p.nombre)}">${simbolo(p.icono)}`
   + `<span>${escapar(p.nombre)}</span></button>`).join("");
@@ -70,11 +151,13 @@ barra.addEventListener("click", (toque) => {
   if (elegida === actual) scrollTo({ top: 0, behavior: "smooth" }); // como en las demás apps del iPhone
   else ir(elegida);
 });
-// el iPhone deja las apps dormidas días enteros: si al volver ya es otro día, se rehace
+// el iPhone deja las apps dormidas días enteros: al volver, si ya es otro día se rehace, y se mira si hay algo nuevo
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && actual === "Hoy" && dia !== iso(new Date())) pintarHoy();
+  if (document.hidden) return;
+  if (actual === "Hoy" && dia !== iso(new Date())) pintarHoy();
+  if (Date.now() - mirado > CADA) actualizar();
 });
 addEventListener("resize", () => montada?.redibujar());
-ir("Hoy");
+ir("Hoy").then(() => actualizar());
 // solo en la versión de Safari: dentro del .ipa las pantallas ya van en el iPhone
 if (location.protocol.startsWith("http")) navigator.serviceWorker?.register("sw.js").catch(() => {});

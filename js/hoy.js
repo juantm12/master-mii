@@ -1,7 +1,7 @@
 // La pestaña Hoy: ui/hoy.py, función a función. Las tarjetas salen con el mismo HTML que en el PC; lo que allí pone
 // Streamlit (casillas, filtros, botones) está aquí al final.
 import { DIAS_CAMBIOS, DIAS_PLAZOS, ESTADO_FUENTE, GRUPOS, MATERIAL, MINUTOS, TIPOS } from "../generado/escritorio.js";
-import { POR_SIGLA, aviso, boton, cabecera, chip, escapar, estado, punto, segmentos, simbolo, tarjeta, urgencia }
+import { POR_SIGLA, boton, cabecera, chip, escapar, estado, punto, segmentos, simbolo, tarjeta, urgencia }
   from "./componentes.js";
 import { cronograma, detalle, marcaDe } from "./cronograma.js";
 import { EVALUACION, deAquiA, diaCompleto, listar, proximo } from "./eventos.js";
@@ -108,7 +108,7 @@ export function filaNovedad(n) {
 /** Lo que cambió la última vez que el escaneo rehízo el horario. */
 export function cambiosHorario(cambios, hoy) {
   if (!cambios?.lista.length || diasEntre(leer(cambios.fecha), hoy) > DIAS_CAMBIOS) return "";
-  const lineas = cambios.lista.map((c) => `<div class="ev cambio"><span class="ev-hora">${corta(leer(c.inicio))}, `
+  const lineas = cambios.lista.map((c) => !c.inicio ? `<div class="vacio">${escapar(c.texto)}</div>` : `<div class="ev cambio"><span class="ev-hora">${corta(leer(c.inicio))}, `
     + `${hora(leer(c.inicio))}</span>${POR_SIGLA[c.sigla] ? chip(POR_SIGLA[c.sigla]) : nada}`
     + `<span class="ev-txt">${escapar(c.texto)}</span></div>`);
   return '<div class="tarjeta"><div class="etiqueta"><span>Cambios en el horario</span>'
@@ -117,16 +117,16 @@ export function cambiosHorario(cambios, hoy) {
 
 // ---- Lo que en el PC pone Streamlit
 
-function plan(tareas, vista) {
-  const visibles = tareas.filter((t) => (t.desde ?? 0) <= vista.minutos);
+function plan(datos, vista) {
+  const visibles = datos.planes?.[vista.minutos] ?? datos.plan?.filter((t) => t.desde <= vista.minutos) ?? [];
   const suma = (lista) => lista.reduce((n, t) => n + t.minutos, 0);
   const filas = visibles.map((t) => {
     const a = POR_SIGLA[t.sigla];
-    const abierto = vista.motivos.has(t.id);
-    return `<div class="tarea"><label><input type="checkbox" data-accion="tarea" data-valor="${t.id}"${t.hecha ? " checked" : ""}>`
+    const abierto = vista.motivos.has(String(t.id));
+    return `<div class="tarea"><label><input type="checkbox" data-accion="tarea" data-valor="${escapar(t.id)}"${t.hecha ? " checked" : ""}>`
       + `<span class="caja"></span><span class="texto">${punto(a?.color ?? "var(--apagado)")}`
       + `${a ? `<b>${a.sigla}</b> · ` : ""}${escapar(t.titulo)} · ${t.minutos} min</span></label>`
-      + `<button type="button" class="ayuda" data-accion="motivo" data-valor="${t.id}" aria-expanded="${abierto}" `
+      + `<button type="button" class="ayuda" data-accion="motivo" data-valor="${escapar(t.id)}" aria-expanded="${abierto}" `
       + `aria-label="Por qué esta tarea">${simbolo("help")}</button>`
       + `${abierto ? `<p class="motivo">${escapar(t.motivo)}</p>` : ""}</div>`;
   });
@@ -134,7 +134,7 @@ function plan(tareas, vista) {
     + `${suma(visibles)} min</span></div><div class="rotulo">Tiempo que tienes hoy</div>`
     + segmentos("minutos", "Tiempo que tienes hoy", MINUTOS.map((m) => [m, `${m} min`]), vista.minutos)
     + (filas.join("") || '<div class="vacio">Nada pendiente para hoy con el tiempo elegido.</div>')
-    + boton("rehacer", "refresh", "Rehacer el plan");
+    + (datos.plan ? boton("rehacer", "refresh", "Rehacer el plan") : ""); // el de verdad lo calcula el PC
 }
 
 /** Las que pasan el filtro por tipo y el buscador. */
@@ -167,20 +167,20 @@ function lista(novedades, vista) {
 
 // ---- La pantalla
 
-/** Dibuja Hoy en `raiz` y atiende sus botones. `avisar` enseña un mensaje breve abajo. */
-export function montar(raiz, datos, ahora, avisar) {
+/** Dibuja Hoy en `raiz` y atiende sus botones. `avisar` enseña un mensaje breve abajo; `anotar`, con los datos de
+    verdad, guarda lo que marcas; `nota` es lo que va en azul arriba. */
+export function montar(raiz, datos, ahora, avisar, { anotar = null, nota = "" } = {}) {
   const hoy = masDias(ahora, 0);
   const examen = proximo(datos.eventos, ["examen", "parcial"], hoy);
   const entregas = deAquiA(datos.eventos, DIAS_PLAZOS + 1, hoy, ["entrega"]); // hasta el día 14 incluido
-  const vista = { minutos: 60, motivos: new Set(), grupo: "Todo", buscar: "", todas: false,
+  const vista = { minutos: datos.minutos ?? 60, motivos: new Set(), grupo: "Todo", buscar: "", todas: false,
     evento: marcaDe(proximo(datos.eventos, EVALUACION, hoy)) };
   const $ = (selector) => raiz.querySelector(selector);
 
   raiz.innerHTML = cabecera("Hoy", mayuscula(larga(hoy)) + semanaDeClases(datos.eventos, hoy),
-    '<span class="tipo">Datos inventados</span>')
+    anotar ? "" : '<span class="tipo">Datos inventados</span>')
     + `<p class="caption">${escapar(estadoDiario(datos.diario, ahora))}</p>`
-    + aviso("science", "Versión de prueba con datos inventados, para ver el aspecto y comprobar que se instala. "
-      + "Los tuyos llegan en el siguiente paso.")
+    + nota
     + tarjetaPlazo("Próximo examen", examen, hoy, "No hay exámenes a la vista", { heroe: true })
     + tarjetaPlazo("Próxima entrega", proximo(datos.eventos, ["entrega"], hoy), hoy, "Ninguna a la vista",
       { cuantas: entregas.length })
@@ -196,7 +196,7 @@ export function montar(raiz, datos, ahora, avisar) {
     + '<span style="color:var(--apagado);font-size:.8rem">Toca un evento para ver qué es</span></div>'
     + '<div id="grafico"></div><div id="detalle" aria-live="polite"></div></section>';
 
-  const pintarPlan = () => { $("#plan").innerHTML = plan(datos.plan, vista); };
+  const pintarPlan = () => { $("#plan").innerHTML = plan(datos, vista); };
   const pintarLista = () => { $("#lista").innerHTML = lista(datos.novedades, vista); };
   const pintarNovedades = () => {
     const pocas = datos.novedades.length <= LIMITE;
@@ -216,16 +216,27 @@ export function montar(raiz, datos, ahora, avisar) {
   };
 
   const acciones = {
-    minutos: (valor) => { vista.minutos = +valor; pintarPlan(); },
-    tarea: (valor) => { const t = datos.plan.find((x) => x.id === +valor); t.hecha = !t.hecha; pintarPlan(); },
-    motivo: (valor) => { vista.motivos.delete(+valor) || vista.motivos.add(+valor); pintarPlan(); },
+    minutos: (valor) => { vista.minutos = +valor; anotar?.({ minutos: +valor }); pintarPlan(); },
+    tarea: (valor) => { // la misma tarea puede salir con 30, 60, 90 y 120 minutos: se marca en todos
+      const iguales = (datos.plan ?? Object.values(datos.planes).flat()).filter((x) => String(x.id) === valor);
+      const hecha = !iguales[0].hecha;
+      for (const t of iguales) t.hecha = hecha;
+      anotar?.({ tarea: valor, hecha });
+      pintarPlan();
+    },
+    motivo: (valor) => { vista.motivos.delete(valor) || vista.motivos.add(valor); pintarPlan(); },
     rehacer: () => avisar("El plan de la versión de prueba es fijo"),
     grupo: (valor) => { vista.grupo = valor; pintarNovedades(); },
     todas: () => { vista.todas = !vista.todas; pintarLista(); },
-    vista: (valor) => { datos.novedades = datos.novedades.filter((n) => n.id !== valor); pintarNovedades(); },
+    vista: (valor) => {
+      datos.novedades = datos.novedades.filter((n) => n.id !== valor);
+      anotar?.({ vistas: [valor] });
+      pintarNovedades();
+    },
     vistas: () => {
       const fuera = new Set(filtradas(datos.novedades, vista));
       datos.novedades = datos.novedades.filter((n) => !fuera.has(n));
+      anotar?.({ vistas: [...fuera].map((n) => n.id) });
       pintarNovedades();
     },
   };
