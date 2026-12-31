@@ -9,7 +9,7 @@ import { corta, diasEntre, hora, iso, leer } from "./fechas.js";
 import * as horario from "./horario.js";
 import * as hoy from "./hoy.js";
 
-const VERSION = "0.4";
+const VERSION = "0.5";
 const MAS = { icono: "more_horiz", nombre: "Más" };
 const BARRA = [...PESTANAS.slice(0, 4), MAS];
 const EN_MAS = PESTANAS.slice(4);
@@ -22,7 +22,7 @@ const LLEGAN = { // qué traerá cada pestaña y cuándo: el plan acordado
 const pantalla = document.getElementById("pantalla");
 const barra = document.getElementById("barra");
 const mensaje = document.getElementById("mensaje");
-let actual = "Hoy", dia = null, montada = null, temporizador = 0, mirado = 0, fallo = "";
+let actual = "Hoy", dia = null, montada = null, temporizador = 0, mirado = 0, fallo = "", porPintar = false;
 const donde = {}; // por dónde ibas en cada pestaña
 
 function avisar(texto) {
@@ -36,7 +36,7 @@ const invitacion = () => aviso("science", "Estos datos son inventados, para ver 
   + `<div class="tarjeta-app invitacion">${boton("conectar", "link", "Conecta tus datos de verdad")}</div>`;
 
 /** Guarda en el iPhone lo que marcas y organizas en Hoy. */
-function anotar({ minutos, tarea, hecha, vistas, encargo, quitar, avance, hecho, automatico }) {
+function anotar({ minutos, tarea, hecha, vistas, encargos, quitar, avance, hecho, automatico }) {
   const mio = misDatos.mio(), hoyIso = iso(new Date());
   if (minutos) mio.minutos = minutos;
   if (vistas) mio.vistas = [...new Set([...mio.vistas, ...vistas])];
@@ -50,7 +50,7 @@ function anotar({ minutos, tarea, hecha, vistas, encargo, quitar, avance, hecho,
     mio.encargos = mio.encargos.filter((e) => e.hasta >= hoyIso && !quitar.includes(e.id));
     mio.quitados = [...new Set([...mio.quitados, ...quitar])].slice(-30);
   }
-  if (encargo) mio.encargos.push(encargo);
+  if (encargos) mio.encargos.push(...encargos);
   if (avance) {
     const [id, titulo, dia] = avance, suyo = mio.encargos.find((e) => e.id === id);
     if (!suyo) mio.avance[id] = { ...mio.avance[id], [titulo]: dia };
@@ -62,6 +62,7 @@ function anotar({ minutos, tarea, hecha, vistas, encargo, quitar, avance, hecho,
     mio.hechos[sigla] = { ...mio.hechos[sigla], [titulo]: dia };
   }
   misDatos.guardarMio(mio);
+  if (porPintar) setTimeout(() => { if (!montada?.ocupado()) repintar(); }); // llegaron datos nuevos mientras escribías
 }
 
 function notaDeHoy(viejo) {
@@ -130,6 +131,7 @@ async function ir(nombre) {
 }
 
 async function pintar() {
+  porPintar = false;
   if (actual === "Hoy") await pintarHoy();
   else if (actual === "Horario") pintarHorario();
   else if (actual === "Más") pintarMas();
@@ -137,7 +139,15 @@ async function pintar() {
   else pintarPendiente(actual);
 }
 
-/** Trae lo último. Si ha cambiado algo (o el aviso de que no hay conexión), rehace la pantalla sin moverla de sitio. */
+/** Rehace la pantalla sin moverla de sitio. */
+async function repintar() {
+  const sitio = scrollY;
+  await pintar();
+  scrollTo(0, sitio);
+}
+
+/** Trae lo último. Si ha cambiado algo (o el aviso de que no hay conexión), rehace la pantalla; si estás contando qué vas a
+    estudiar, espera a que acabes. */
 async function actualizar({ aMano = false } = {}) {
   if (!misDatos.hayClave()) return;
   mirado = Date.now();
@@ -145,11 +155,9 @@ async function actualizar({ aMano = false } = {}) {
   let cambia = false;
   try { cambia = await misDatos.traer(); fallo = ""; } catch (error) { fallo = error.message; }
   if (aMano) avisar(fallo || (cambia ? "Datos actualizados" : "Ya tenías lo último"));
-  if ((cambia || antes !== fallo || aMano) && ["Hoy", "Horario", "Más"].includes(actual)) {
-    const sitio = scrollY;
-    await pintar();
-    scrollTo(0, sitio);
-  }
+  if (!(cambia || antes !== fallo || aMano) || !["Hoy", "Horario", "Más"].includes(actual)) return;
+  if (montada?.ocupado()) porPintar = true;
+  else await repintar();
 }
 
 const acciones = {

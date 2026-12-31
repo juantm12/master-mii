@@ -228,8 +228,8 @@ export function montar(raiz, datos, ahora, avisar, { anotar = null, nota = "" } 
     pintarGrafico();
   };
   $(".buscar input").oninput = (e) => { vista.buscar = e.target.value; pintarLista(); };
-  plan.montar($("#plan"), datos, hoy, avisar, anotar);
+  const { ocupado } = plan.montar($("#plan"), datos, hoy, avisar, anotar);
   pintarNovedades();
   pintarGrafico();
-  return { redibujar: pintarGrafico }; // al girar o cambiar el ancho, solo el gráfico depende de él
+  return { redibujar: pintarGrafico, ocupado }; // al girar o cambiar el ancho, solo el gráfico depende de él
 }

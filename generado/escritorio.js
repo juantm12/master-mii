@@ -142,3 +142,17 @@ export const ESTADO_FUENTE = {
   "error": "error",
   "sin_sesion": "sin conectar"
 };
+export const ASI_SE_LLAMA = {
+  "AyC": "automática",
+  "SEI": "electrónica",
+  "SIF": "fabricación",
+  "TE": "eléctrica",
+  "TM": "máquinas",
+  "TQ": "química"
+};
+export const FALTA = {
+  "asignatura": "No he pillado de qué asignatura hablas. ¿De cuál?",
+  "cual": "Tienes más de un plan. ¿De cuál hablas?",
+  "tiempo": "Con eso no me sale ningún rato de estudio. ¿Cuánto tiempo tienes al día?",
+  "nada": "Eso no lo he entendido. Prueba con algo como «hasta el examen, 4 horas al día»."
+};

@@ -1,21 +1,30 @@
-// La tarjeta «Plan del Día». Primero pregunta qué vas a estudiar; con lo que respondes, organiza los días hasta la fecha que
-// digas (encargos.js) y cada día enseña lo que toca. Si prefieres no decidir, queda el plan que calcula el PC.
-import { MINUTOS } from "../generado/escritorio.js";
+// La tarjeta «Plan del Día». Primero pregunta qué vas a estudiar: se cuenta escribiendo o dictando (contar.js) o se elige tocando,
+// y organiza los días hasta la fecha que digas (encargos.js). Después, cada día enseña lo que toca y, para cambiar el plan, se le
+// escribe otra vez. Si prefieres no decidir, queda el que calcula el PC.
+import { ASI_SE_LLAMA, FALTA, MINUTOS } from "../generado/escritorio.js";
 import { POR_SIGLA, boton, escapar, punto, segmentos, simbolo } from "./componentes.js";
+import * as contar from "./contar.js";
 import * as encargos from "./encargos.js";
+import { mas } from "./entender.js";
 import { proximo } from "./eventos.js";
-import { corta, cuando, diasEntre, iso, leer, masDias, mayuscula } from "./fechas.js";
+import { corta, cuando, diasEntre, iso, leer, mayuscula } from "./fechas.js";
 
-const PASO = 30, MAXIMO = 14 * 60, DIAS_SEGUIDOS = 60;
+const PASO = 30, POCOS = 7; // minutos que suma cada toque, y hasta cuántos días se enseñan uno a uno sin pedirlo
+const DE_UNA_VEZ = 3; // de los próximos días, cuántos salen al principio
+const PARA_EMPEZAR = "Por ejemplo: «química hasta el examen, 4 horas al día, y luego automática hasta el 12». O elige aquí:";
+const PARA_CAMBIARLO = "Por ejemplo: «mejor 3 horas» o «mañana descanso». O cámbialo aquí:";
+const CAMBIOS = "Por ejemplo: «mejor 3 horas», «mañana descanso» o «y luego automática hasta el 12».";
+const { horas } = contar;
 
 const sumar = (lista) => lista.reduce((n, t) => n + t.minutos, 0);
-const horas = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, "0")}` : ""}`);
+/** «el vie 1 ene, el sáb 2 ene y el dom 3 ene» */
+const enLista = (cosas) => (cosas.length > 1 ? `${cosas.slice(0, -1).join(", ")} y ${cosas.at(-1)}` : cosas[0]);
 
 function filaTarea(t, abierto, accion) {
   const a = POR_SIGLA[t.sigla], id = escapar(t.id);
   return `<div class="tarea"><label><input type="checkbox" data-accion="${accion}" data-valor="${id}"${t.hecha ? " checked" : ""}>`
     + `<span class="caja"></span><span class="texto">${punto(a?.color ?? "var(--apagado)")}`
-    + `${a ? `<b>${a.sigla}</b> · ` : ""}${escapar(t.titulo)} · ${t.minutos} min</span></label>`
+    + `${a ? `<b>${a.sigla}</b> · ` : ""}${escapar(t.titulo)}\u00a0· ${t.minutos}\u00a0min</span></label>`
     + `<button type="button" class="ayuda" data-accion="motivo" data-valor="${id}" aria-expanded="${abierto}" `
     + `aria-label="Por qué esta tarea">${simbolo("help")}</button>`
     + `${abierto ? `<p class="motivo">${escapar(t.motivo)}</p>` : ""}</div>`;
@@ -24,37 +33,45 @@ function filaTarea(t, abierto, accion) {
 const cabeza = (tareas) => `<div class="etiqueta"><span>Plan del Día</span><span class="tipo">`
   + `${sumar(tareas.filter((t) => t.hecha))} de ${sumar(tareas)} min</span></div>`;
 
+const caption = (texto) => `<p class="caption">${texto}</p>`;
+const cuadro = (texto, invita) => `<label class="cuentame">${simbolo("chat")}<textarea data-cambio="texto" rows="1" `
+  + `placeholder="${escapar(invita)}" aria-label="Cuéntame qué quieres estudiar" autocomplete="off" enterkeyhint="done">${escapar(texto)}</textarea></label>`;
+const organizame = (accion, listo = true) => `<button type="button" class="boton-lleno" data-accion="${accion}"${listo ? "" : " disabled"}>`
+  + `${simbolo("auto_awesome")}<span>Organízame</span></button>`;
+const falta = (que) => `<p class="falta">${escapar(FALTA[que])}</p>`;
+
 /** Dibuja el plan en `raiz` y atiende sus botones. `anotar`, con los datos de verdad, guarda lo que marcas y organizas. */
 export function montar(raiz, datos, hoy, avisar, anotar) {
-  const dia = iso(hoy), $ = (selector) => raiz.querySelector(selector);
-  const vista = { minutos: datos.minutos ?? 60, motivos: new Set(), proximos: false, pregunta: null };
-  const mios = () => encargos.activos(datos.encargos ?? [], dia);
+  const dia = iso(hoy), $ = (selector) => raiz.querySelector(selector), examenes = {};
   /** El día del próximo examen de esa asignatura, o null. */
-  const examen = (sigla) => {
-    const e = proximo(datos.eventos.filter((x) => x.sigla === sigla), ["examen", "parcial"], hoy);
-    return e ? leer(e.inicio) : null;
-  };
+  const examen = (sigla) => (examenes[sigla] ??= [proximo(datos.eventos.filter((e) => e.sigla === sigla), ["examen", "parcial"], hoy)
+    ?.inicio.slice(0, 10) ?? null])[0];
+  const con = () => ({ hoy: dia, temas: datos.temas, sin: datos.sin, encargos: datos.encargos ?? [], examen });
+  const vista = { minutos: datos.minutos ?? 60, motivos: new Set(), proximos: 0, pregunta: null, cambio: "" };
+  const mios = () => encargos.activos(con().encargos, dia), luego = () => encargos.venideros(con().encargos, dia);
+  const creado = () => `${iso(new Date())}T${new Date().toTimeString().slice(0, 8)}`;
 
-  // ---- La pregunta
+  // ---- La pregunta. Manda lo último: lo que escribes o lo que tocas (`mano`)
 
-  const nueva = (cambios = {}) => ({ texto: "", sigla: null, que: "todo", de: null, a: null, hasta: iso(masDias(hoy, 2)), minutos: 120,
-    dias: {}, verDias: false, ...cambios });
-  const temasDe = (p) => encargos.solo(datos.temas[p.sigla].lista, p.que);
-  const deTema = (p) => (temasDe(p).some((t) => t.codigo === p.de) ? p.de : temasDe(p)[0].codigo);
-  const desdeTema = (p) => temasDe(p).slice(temasDe(p).findIndex((t) => t.codigo === deTema(p)));
+  const nueva = (cambia = null) => ({ texto: "", leido: {}, sigla: cambia?.sigla ?? null, mano: {}, fijo: {}, cambia, verDias: null });
 
-  /** {día: minutos}, de hoy al último: los que has cambiado a mano y, los demás, el tiempo de todos. */
-  function minutosDe(p) {
-    const n = Math.max(0, Math.min(DIAS_SEGUIDOS, diasEntre(hoy, leer(p.hasta))));
-    return Object.fromEntries(Array.from({ length: n + 1 }, (_, i) => iso(masDias(hoy, i))).map((d) => [d, p.dias[d] ?? p.minutos]));
+  /** Lo que pides, con lo que dices y lo que has tocado; si ya tenías un plan de esa asignatura, lo que cambia de él. */
+  function pedido(p) {
+    const { sigla, ...d } = p.leido.dichos?.[0] ?? { dias: {}, semana: {} };
+    if (sigla !== p.sigla) for (const campo of ["que", "de", "a"]) delete d[campo]; // los temas que decías eran de otra
+    const suyo = p.cambia?.sigla === p.sigla ? p.cambia : contar.vivos(con()).find((e) => e.sigla === p.sigla);
+    const base = suyo ? contar.sobre(suyo, { ...d, sigla: p.sigla }, dia) : { ...p.fijo, ...d, sigla: p.sigla };
+    if (suyo && !d.a && ["que", "de", "desde", "hasta", "minutos"].some((campo) => campo in p.mano)) delete base.a;
+    return { ...base, ...p.mano };
   }
-  const totalDe = (p) => Object.values(minutosDe(p)).reduce((n, m) => n + m, 0);
+  const completo = (p) => contar.completar(pedido(p), con());
 
-  /** Hasta qué tema: el que digas; si no, hasta donde dé tiempo a llegar bien, o hasta el final si ya viene el examen. */
-  function aTema(p) {
-    const temas = desdeTema(p), fecha = examen(p.sigla);
-    if (temas.some((t) => t.codigo === p.a)) return p.a;
-    return fecha && diasEntre(leer(p.hasta), fecha) <= 2 ? temas.at(-1).codigo : encargos.hastaDonde(temas, totalDe(p));
+  /** El tiempo de casi todos los días, si hay uno que se repita (`general`), y los que llevan otro: {minutos: [días]}. */
+  function tiempos(c) {
+    const minutos = Object.values(c.dias), normal = contar.loNormal(minutos), otros = new Map();
+    const general = minutos.length === 1 || !normal || minutos.filter((m) => m === normal).length > 1;
+    for (const [d, m] of Object.entries(c.dias)) if (!general || m !== normal) otros.set(m, [...(otros.get(m) ?? []), d]);
+    return { normal, general, otros };
   }
 
   const opciones = (temas, elegido) => temas.map((t) =>
@@ -66,48 +83,80 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
     + `<button type="button" data-accion="mas" data-valor="${valor}" aria-label="Más tiempo ${nombre}">${simbolo("add")}</button></span>`;
 
   /** Lo que depende de la fecha y del tiempo: se rehace sin tocar el calendario, que en el iPhone se cerraría. */
-  function tiempo(p) {
-    const minutos = minutosDe(p), dias = Object.entries(minutos), total = totalDe(p), a = aTema(p), temas = desdeTema(p);
-    const lista = p.verDias ? `<div class="dias">${dias.map(([d, m]) =>
-      `<div class="campo"><span>${mayuscula(corta(leer(d)))}</span>${paso(d, m, `el ${corta(leer(d))}`)}</div>`).join("")}</div>` : "";
-    const llegas = p.a || a === temas.at(-1).codigo ? "" : ` Con ese tiempo llegas bien hasta el ${escapar(a)}.`;
-    return `<div class="campo"><span>Tiempo ${dias.length > 1 ? "cada día" : "hoy"}</span>${paso("todos", p.minutos, "cada día")}</div>`
-      + (dias.length > 1 ? boton("dias", p.verDias ? "expand_less" : "tune", p.verDias ? "Ocultar los días" : "Cambiar algún día") : "")
-      + `${lista}<label class="campo"><span>Hasta el tema</span><select data-cambio="a">${opciones(temas, a)}</select></label>`
-      + `<p class="caption">${total ? `Son ${horas(total)} en ${dias.length === 1 ? "un día" : `${dias.length} días`}.${llegas}` : "Pon algo de tiempo algún día."}</p>`
-      + `<button type="button" class="boton-lleno" data-accion="organizar"${total ? "" : " disabled"}>${simbolo("auto_awesome")}<span>Organízame</span></button>`;
+  function tiempo(p, c = completo(p)) {
+    const { normal, general, otros } = tiempos(c), dias = Object.entries(c.dias), conTiempo = dias.filter(([, m]) => m).length;
+    const abiertos = p.verDias ?? (otros.size > 0 && dias.length <= POCOS);
+    const lista = `<div class="dias">${dias.map(([d, m]) =>
+      `<div class="campo"><span>${mayuscula(corta(leer(d)))}</span>${paso(d, m, `el ${corta(leer(d))}`)}</div>`).join("")}</div>`;
+    const distintos = [...otros].map(([m, cuales]) => {
+      const que = cuales.length > 4 ? `${cuales.length} días` : enLista(cuales.map((d) => `el ${corta(leer(d))}`));
+      return m ? `${mayuscula(que)}, ${horas(m)}.` : `Descansas ${que}.`;
+    }).join(" ");
+    const cual = dias.length > 1 ? "cada día" : c.desde === dia ? "hoy" : "ese día", seVa = p.cambia?.sigla !== p.sigla ? p.cambia : null;
+    const juntos = contar.aLaVez([c], { ...con(), encargos: con().encargos.filter((e) => e !== seVa) });
+    const llegas = pedido(p).a || c.a === c.temas.at(-1).codigo ? "" : ` Con ese tiempo llegas bien hasta el ${escapar(c.a)}.`;
+    return (general ? `<div class="campo"><span>Tiempo ${cual}</span>${paso("todos", normal, cual)}</div>` : "")
+      + (dias.length > 1 ? boton("dias", abiertos ? "expand_less" : "tune", abiertos ? "Ocultar los días" : "Cambiar algún día") : "")
+      + (abiertos ? lista : distintos && caption(distintos))
+      + `<label class="campo"><span>Hasta el tema</span><select data-cambio="a">${opciones(c.temas.slice(c.temas.findIndex((t) => t.codigo === c.de)), c.a)}</select></label>`
+      + caption(c.total ? `Son ${horas(c.total)} en ${conTiempo === 1 ? "un día" : `${conTiempo} días`}.${llegas}` : "Pon algo de tiempo algún día.")
+      + (juntos.length ? caption(avisoJuntos(juntos)) : "") + organizame("organizar", c.total > 0);
   }
+
+  const avisoJuntos = (siglas) => `Va a la vez que ${enLista(siglas.map(escapar))}. Si es para después, escribe «después de ${ASI_SE_LLAMA[siglas.at(-1)]}».`;
 
   function campos(p) {
+    if (p.leido.dichos?.length > 1) return previa(contar.organizar(p.texto, con(), creado(), p.sigla ?? ""), "organizar");
+    const arriba = !p.texto.trim() ? caption(p.cambia ? PARA_CAMBIARLO : PARA_EMPEZAR) : p.avisa && p.leido.falta ? falta(p.leido.falta) : "";
     // las que no preparas este curso no se ofrecen, pero si escribes su nombre se entiende igual
-    const siglas = segmentos("asignatura", "Asignatura", Object.keys(datos.temas)
-      .filter((s) => datos.temas[s].lista.length && (!datos.sin.includes(s) || s === p.sigla)).map((s) => [s, s]), p.sigla);
+    const siglas = arriba + segmentos("asignatura", "Asignatura", contar.siglas(con(), p.sigla).map((s) => [s, s]), p.sigla);
     if (!p.sigla) return siglas;
-    const fecha = examen(p.sigla), atajos = [[dia, "Solo hoy"], [iso(masDias(hoy, 2)), "3 días"], [iso(masDias(hoy, 6)), "1 semana"]];
-    if (fecha && diasEntre(hoy, fecha) > 0) atajos.push([iso(masDias(fecha, -1)), "Hasta el examen"]);
-    const { nota, lista } = datos.temas[p.sigla];
-    return `${siglas}${nota ? `<p class="caption">${escapar(nota)}</p>` : ""}`
-      + (encargos.mezcla(lista) ? segmentos("que", "Qué quieres hacer", encargos.QUE, p.que) : "")
-      + `<label class="campo"><span>Voy por</span><select data-cambio="de">${opciones(temasDe(p), deTema(p))}</select></label>`
-      + `<label class="campo"><span>Hasta el día</span><input type="date" data-cambio="hasta" value="${p.hasta}" min="${dia}" `
-      + `max="${iso(masDias(hoy, DIAS_SEGUIDOS))}"></label>${segmentos("fecha", "Hasta cuándo", atajos, p.hasta)}`
-      + `<div id="tiempo">${tiempo(p)}</div>`;
+    const c = completo(p), fecha = examen(p.sigla), { nota, lista } = datos.temas[p.sigla];
+    const atajos = [[c.desde, c.desde === dia ? "Solo hoy" : "Un día"], [mas(c.desde, 2), "3 días"], [mas(c.desde, 6), "1 semana"]];
+    if (fecha > c.desde) atajos.push([mas(fecha, -1), "Hasta el examen"]);
+    const calendario = (campo, nombre, valor, minimo) => `<label class="campo"><span>${nombre}</span><input type="date" data-cambio="${campo}" `
+      + `value="${valor}" min="${minimo}" max="${mas(dia, contar.MAX_DIAS)}"></label>`;
+    return siglas + (nota ? caption(escapar(nota)) : "")
+      + (encargos.mezcla(lista) ? segmentos("que", "Qué quieres hacer", encargos.QUE, c.que) : "")
+      + `<label class="campo"><span>Voy por</span><select data-cambio="de">${opciones(c.temas, c.de)}</select></label>`
+      + (c.desde > dia ? calendario("desde", "Desde el día", c.desde, dia) : "")
+      + calendario("hasta", "Hasta el día", c.hasta, c.desde) + segmentos("fecha", "Hasta cuándo", atajos, c.hasta)
+      + `<div id="tiempo">${tiempo(p, c)}</div>`;
   }
 
-  const pregunta = (p) => `<div class="etiqueta"><span>Plan del Día</span></div><p class="pregunta">¿Qué vas a estudiar?</p>`
-    + `<label class="cuentame">${simbolo("chat")}<input type="text" data-cambio="texto" value="${escapar(p.texto)}" `
-    + `placeholder="Automática hasta el 2, 3 horas al día…" aria-label="Cuéntame qué quieres estudiar" autocomplete="off" enterkeyhint="done"></label>`
-    + `<p class="caption">Cuéntamelo a tu manera, o elige aquí:</p><div id="campos">${campos(p)}</div><div class="pie-tarjeta">`
-    + (mios().length ? boton("cancelar", "close", "Cancelar") : boton("automatico", "shuffle", "Que lo elija la app")) + "</div>";
+  const pregunta = (p) => `<div class="etiqueta"><span>Plan del Día</span></div><p class="pregunta">${p.cambia ? "¿Qué cambio?" : "¿Qué vas a estudiar?"}</p>`
+    + `${cuadro(p.texto, "Cuéntamelo a tu manera…")}<div id="campos">${campos(p)}</div><div class="pie-tarjeta">`
+    + (contar.vivos(con()).length ? boton("cancelar", "close", "Cancelar") : boton("automatico", "shuffle", "Que lo elija la app"))
+    + `${p.cambia ? boton("quitar", "delete", "Quitar este plan") : ""}</div>`;
 
-  /** Lo que has escrito o dictado, a los campos. Lo que no se entiende se queda como estaba. */
-  function contar(texto) {
-    const p = vista.pregunta, e = encargos.entender(texto, hoy, datos.temas, examen);
-    p.texto = texto;
-    if (e.sigla && e.sigla !== p.sigla) Object.assign(p, { sigla: e.sigla, que: "todo", de: null, a: null });
-    for (const campo of ["que", "de", "a", "hasta", "minutos"]) if (e[campo]) p[campo] = e[campo];
-    if (Object.keys(e.dias).length) Object.assign(p, { dias: e.dias, verDias: true });
+  /** Lo que escribes, a los campos. De lo que cambia al leerlo, ya no vale lo que habías tocado; lo que no dices se queda. */
+  function escribir(texto) {
+    const p = vista.pregunta, antes = p.leido.dichos?.[0] ?? {}, nombraba = p.leido.nombra ? antes.sigla : null;
+    Object.assign(p, { texto, avisa: false, leido: contar.deQueHablas(texto, con(), p.sigla ?? "") });
+    const ahora = p.leido.dichos?.[0] ?? {}, distinto = (...campos) => campos.some((x) => JSON.stringify(antes[x]) !== JSON.stringify(ahora[x]));
+    if (ahora.sigla && (p.leido.nombra ? ahora.sigla !== nombraba : !p.sigla)) Object.assign(p, { sigla: ahora.sigla, mano: {}, fijo: {} });
+    for (const campo of ["que", "de", "a", "desde", "hasta"]) if (distinto(campo)) delete p.mano[campo];
+    if (distinto("minutos", "dias", "semana")) {
+      for (const campo of ["minutos", "dias", "semana"]) delete p.mano[campo];
+      p.fijo = {};
+    }
     $("#campos").innerHTML = campos(p);
+  }
+
+  // ---- Lo que has entendido de lo que escribe, antes de guardarlo
+
+  function previa(r, accion) {
+    if (r.falta) return falta(r.falta) + (["asignatura", "cual"].includes(r.falta) ? segmentos("es", "Asignatura", r.opciones.map((s) => [s, s]), null) : "");
+    const notas = [r.puesto.length && `No me lo has dicho, así que pongo ${enLista(r.puesto)}.`, r.aLaVez.length && avisoJuntos(r.aLaVez)];
+    return `${caption("He entendido:")}<ul class="entendido">${r.planes.map((e) => `<li>${punto(POR_SIGLA[e.sigla].color)}<span>`
+      + `${escapar(contar.resumen(e, dia)).replace(/^\w+/, "<b>$&</b>").replaceAll(" · ", "\u00a0· ")}</span></li>`).join("")}</ul>`
+      + notas.filter(Boolean).map(caption).join("") + organizame(accion);
+  }
+
+  /** Bajo el cuadro de cambiar el plan: mientras no se entiende nada, los ejemplos; y si ya has acabado de escribir, lo que falta. */
+  function cambio(acabado = false) {
+    const r = vista.cambio.trim() ? contar.organizar(vista.cambio, con(), creado()) : null;
+    return r && (r.planes || r.falta === "cual" || acabado) ? previa(r, "cambiarlo") : caption(CAMBIOS);
   }
 
   // ---- Tu plan
@@ -122,22 +171,38 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
         if (d > dia && tareas.length) dias.set(d, [...(dias.get(d) ?? []), ...tareas.map((t) => ({ ...t, sigla: e.sigla }))]);
       }
     }
-    return `<div class="agenda">${[...dias].sort(([x], [y]) => (x < y ? -1 : 1)).map(([d, tareas]) => `<div class="dia"><div class="dia-cab">`
+    const quedan = dias.size > vista.proximos ? boton("proximos", "expand_more", "Ver más días") : "";
+    return `<div class="agenda">${[...dias].sort(([x], [y]) => (x < y ? -1 : 1)).slice(0, vista.proximos).map(([d, tareas]) => `<div class="dia"><div class="dia-cab">`
       + `${mayuscula(corta(leer(d)))}<span>${cuando(diasEntre(hoy, leer(d)))} · ${horas(sumar(tareas))}</span></div>${tareas.map((t) =>
-        `<div class="toca"><span>${t.minutos} min</span><span>${lista.length > 1 ? `<b>${t.sigla}</b> · ` : ""}${escapar(t.titulo)}</span></div>`).join("")}</div>`).join("")}</div>`;
+        `<div class="toca"><span>${t.minutos} min</span><span>${lista.length > 1 ? `<b>${t.sigla}</b> · ` : ""}${escapar(t.titulo)}</span></div>`).join("")}</div>`).join("")}</div>${quedan}`;
   }
 
-  function mio(lista) {
-    const tareas = lista.map(deHoy), quedan = lista.some((e) => e.hasta > dia);
-    return cabeza(tareas.flat()) + lista.map((e, i) => {
-      const nota = encargos.aviso(e, dia);
-      return `<div class="de-plan"><b>${escapar(encargos.titulo(e, hoy))}</b><button type="button" data-accion="cambiar" `
-        + `data-valor="${escapar(e.id)}">Cambiar</button></div>${nota ? `<p class="caption">${escapar(nota)}</p>` : ""}`
-        + (tareas[i].map((t) => filaTarea(t, vista.motivos.has(t.id), "encargada")).join("")
-          || `<div class="vacio">${e.minutos[dia] ? "Lo tienes todo hecho. ¡Bien!" : "Hoy toca descansar."}</div>`);
-    }).join("") + (vista.proximos ? proximos(lista) : "") + `<div class="pie-tarjeta">`
-      + (quedan ? boton("proximos", vista.proximos ? "expand_less" : "expand_more", vista.proximos ? "Ver menos" : "Los próximos días") : "")
-      + `${boton("otro", "add", "Añadir otra")}</div>`;
+  function dePlan(e) {
+    const nota = encargos.aviso(e, dia);
+    return `<div class="de-plan"><b>${escapar(encargos.titulo(e, dia))}</b><button type="button" data-accion="cambiar" `
+      + `data-valor="${escapar(e.id)}">Cambiar</button></div>${nota ? caption(escapar(nota)) : ""}`;
+  }
+
+  function mio(ahora, despues) {
+    const tareas = ahora.map(deHoy), quedan = despues.length || ahora.some((e) => e.hasta > dia);
+    return cabeza(tareas.flat()) + ahora.map((e, i) => dePlan(e)
+      + (tareas[i].map((t) => filaTarea(t, vista.motivos.has(t.id), "encargada")).join("")
+        || `<div class="vacio">${e.minutos[dia] ? "Lo tienes todo hecho. ¡Bien!" : "Hoy toca descansar."}</div>`)).join("")
+      + (ahora.length ? "" : `<div class="vacio">Hoy no toca nada: tu plan empieza ${cuando(diasEntre(hoy, leer(despues[0].desde)))}.</div>`)
+      + despues.map(dePlan).join("") + (vista.proximos ? proximos([...ahora, ...despues]) : "") + `<div class="pie-tarjeta">`
+      + (!quedan ? "" : vista.proximos ? boton("menosdias", "expand_less", "Ver menos") : boton("proximos", "expand_more", "Los próximos días"))
+      + `${boton("otro", "add", "Añadir otra")}</div>${cuadro(vista.cambio, "¿Cambio algo?")}<div id="previa">${cambio()}</div>`;
+  }
+
+  /** Guarda los planes nuevos en vez de los que sustituyen. */
+  function poner(planes, cambia = null) {
+    const fuera = new Set([...contar.sobran(planes, con()), cambia].filter(Boolean).map((e) => e.id)), desde = planes.map((e) => e.desde).sort()[0];
+    datos.encargos = [...datos.encargos.filter((e) => !fuera.has(e.id)), ...planes];
+    anotar?.({ encargos: planes, quitar: [...fuera] });
+    Object.assign(vista, { pregunta: null, proximos: 0, cambio: "" });
+    avisar(desde > dia ? `Hecho. Empieza el ${corta(leer(desde))}` : planes.some((e) => e.hasta > dia) ? "Hecho. Cada día te diré lo que toca"
+      : "Hecho. Esto es lo de hoy");
+    pintar();
   }
 
   // ---- El que calcula el PC
@@ -152,16 +217,33 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
       + (datos.temas ? boton("otro", "edit_calendar", "Elijo yo qué estudiar") : "");
   }
 
-  function pintar() {
-    const lista = mios();
-    if (datos.temas && !vista.pregunta && !lista.length && !datos.automatico) vista.pregunta = nueva();
-    raiz.innerHTML = vista.pregunta ? pregunta(vista.pregunta) : lista.length ? mio(lista) : automatico();
+  /** El cuadro, tan alto como lo que lleva escrito. */
+  function crecer() {
+    const texto = $("textarea");
+    if (!texto) return;
+    texto.style.height = "auto";
+    texto.style.height = `${texto.scrollHeight}px`;
   }
 
+  function pintar() {
+    const ahora = mios(), despues = luego();
+    if (datos.temas && !vista.pregunta && !ahora.length && !despues.length && !datos.automatico) vista.pregunta = nueva();
+    raiz.innerHTML = vista.pregunta ? pregunta(vista.pregunta) : ahora.length || despues.length ? mio(ahora, despues) : automatico();
+    crecer();
+  }
+
+  /** Más o menos tiempo: en «cada día», a los que llevan el de casi todos; los que llevan otro se quedan como están. */
   function mover(valor, cuanto) {
-    const p = vista.pregunta, limite = (m, minimo) => Math.max(minimo, Math.min(MAXIMO, m + cuanto));
-    if (valor === "todos") Object.assign(p, { minutos: limite(p.minutos, PASO), dias: {} });
-    else p.dias[valor] = limite(p.dias[valor] ?? p.minutos, 0);
+    const p = vista.pregunta, d = pedido(p), c = contar.completar(d, con()), { normal } = tiempos(c);
+    const limite = (m, minimo) => Math.max(minimo, Math.min(contar.MAX_MINUTOS, m + cuanto));
+    if (valor === "todos") {
+      const nuevo = limite(normal, PASO), cambiar = (de) => Object.fromEntries(Object.entries(de).map(([x, m]) => [x, m === normal ? nuevo : m]));
+      Object.assign(p.mano, { dias: cambiar(d.dias), semana: cambiar(d.semana) }, c.normal === normal ? { minutos: nuevo } : {});
+    } else {
+      p.fijo = { hasta: c.hasta, minutos: c.normal }; // que cambiar un día no toque los demás ni hasta cuándo
+      p.mano.dias = { ...d.dias, [valor]: limite(c.dias[valor], 0) };
+      p.verDias = true;
+    }
     $("#tiempo").innerHTML = tiempo(p);
   }
 
@@ -179,58 +261,85 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
     encargada: (valor) => {
       const e = mios().find((x) => valor.startsWith(`${x.id}|`)), titulo = valor.slice(e.id.length + 1);
       const hecha = e.hechas[titulo] === dia ? null : dia;
-      if (hecha) e.hechas[titulo] = dia; else delete e.hechas[titulo];
+      if (hecha) e.hechas[titulo] = dia;
+      else delete e.hechas[titulo];
       const suyo = datos.temas?.[e.sigla]?.lista.flatMap((t) => t.ejercicios ?? []).find((x) => x.titulo === titulo);
-      if (suyo) suyo.hecho = Boolean(hecha); // de su lista: que otro plan no lo repita
+      if (suyo) suyo.hecho = Boolean(hecha); // es de su lista: otro plan ya no lo repite
       anotar?.({ avance: [e.id, titulo, hecha], ...(suyo ? { hecho: [e.sigla, titulo, hecha] } : {}) });
       pintar();
     },
-    proximos: () => { vista.proximos = !vista.proximos; pintar(); },
+    proximos: () => { vista.proximos = vista.proximos * 2 || DE_UNA_VEZ; pintar(); },
+    menosdias: () => { vista.proximos = 0; pintar(); },
     otro: () => { vista.pregunta = nueva(); pintar(); },
     cancelar: () => { vista.pregunta = null; pintar(); },
     automatico: () => { vista.pregunta = null; datos.automatico = true; anotar?.({ automatico: dia }); pintar(); },
-    cambiar: (valor) => {
-      const e = mios().find((x) => x.id === valor);
-      const sigue = e.tareas.find((t) => t.tema && !e.hechas[t.titulo])?.tema ?? e.a;
-      const dias = Object.fromEntries(Object.entries(e.minutos).filter(([d]) => d >= dia));
-      vista.pregunta = nueva({ sigla: e.sigla, que: e.que ?? "todo", de: sigue, a: e.a, hasta: e.hasta, dias, minutos: Object.values(dias).find((m) => m) ?? 120, cambia: e.id });
+    cambiar: (valor) => { vista.pregunta = nueva(con().encargos.find((e) => e.id === valor)); pintar(); },
+    quitar: () => {
+      const { id } = vista.pregunta.cambia;
+      datos.encargos = datos.encargos.filter((e) => e.id !== id);
+      anotar?.({ quitar: [id] });
+      vista.pregunta = null;
+      avisar("Plan quitado");
       pintar();
     },
-    asignatura: (valor) => {
-      Object.assign(vista.pregunta, { sigla: valor, que: "todo", de: null, a: null });
-      $("#campos").innerHTML = campos(vista.pregunta);
+    asignatura: (valor) => { // otra asignatura, otros temas y otro examen: del tiempo que habías puesto, queda el de cada día
+      const p = vista.pregunta, { minutos } = p.mano;
+      Object.assign(p, { sigla: valor, mano: minutos ? { minutos } : {}, fijo: {}, verDias: null });
+      if (!p.leido.nombra) p.leido = contar.deQueHablas(p.texto, con(), valor);
+      $("#campos").innerHTML = campos(p);
     },
-    que: (valor) => {
-      Object.assign(vista.pregunta, { que: valor, a: null });
-      $("#campos").innerHTML = campos(vista.pregunta);
-    },
-    fecha: (valor) => { vista.pregunta.hasta = valor; $("#campos").innerHTML = campos(vista.pregunta); },
-    dias: () => { vista.pregunta.verDias = !vista.pregunta.verDias; $("#tiempo").innerHTML = tiempo(vista.pregunta); },
+    que: (valor) => { vista.pregunta.mano.que = valor; $("#campos").innerHTML = campos(vista.pregunta); },
+    fecha: (valor) => { vista.pregunta.mano.hasta = valor; $("#campos").innerHTML = campos(vista.pregunta); },
+    dias: () => { vista.pregunta.verDias = $(".dias") === null; $("#tiempo").innerHTML = tiempo(vista.pregunta); },
     mas: (valor) => mover(valor, PASO),
     menos: (valor) => mover(valor, -PASO),
     organizar: () => {
-      const p = vista.pregunta, ahora = new Date(), { problemas } = datos.temas[p.sigla];
-      const creado = `${iso(ahora)}T${ahora.toTimeString().slice(0, 8)}`;
-      const nuevo = encargos.crear(p.sigla, deTema(p), aTema(p), minutosDe(p), temasDe(p), problemas, creado, p.que);
-      const fuera = [...encargos.sustituidos(datos.encargos, nuevo).map((e) => e.id), ...(p.cambia ? [p.cambia] : [])];
-      datos.encargos = [...datos.encargos.filter((e) => !fuera.includes(e.id)), nuevo];
-      anotar?.({ encargo: nuevo, quitar: fuera });
-      Object.assign(vista, { pregunta: null, proximos: false });
-      avisar(nuevo.hasta > dia ? "Hecho. Cada día te diré lo que toca" : "Hecho. Esto es lo de hoy");
-      pintar();
+      const p = vista.pregunta, varios = p.leido.dichos?.length > 1;
+      poner(varios ? contar.organizar(p.texto, con(), creado()).planes : [contar.crear(completo(p), creado())], p.cambia);
+    },
+    cambiarlo: () => poner(contar.organizar(vista.cambio, con(), creado()).planes),
+    es: (valor) => { // «¿De cuál hablas?»: la asignatura se añade a lo que has escrito
+      const texto = $("textarea");
+      texto.value = `${texto.value.trim()}, ${ASI_SE_LLAMA[valor]}`;
+      crecer();
+      vista.cambio = texto.value;
+      $("#previa").innerHTML = cambio(true);
     },
   };
   raiz.onclick = (toque) => {
     const elemento = toque.target.closest("[data-accion]");
     if (elemento) acciones[elemento.dataset.accion]?.(elemento.dataset.valor);
   };
-  raiz.oninput = (e) => { if (e.target.dataset.cambio === "texto") contar(e.target.value); };
+  raiz.oninput = (e) => {
+    if (e.target.dataset.cambio !== "texto") return;
+    crecer();
+    if (vista.pregunta) return escribir(e.target.value);
+    vista.cambio = e.target.value;
+    $("#previa").innerHTML = cambio();
+  };
+  /** Has acabado de escribir: si algo no se entiende, se dice. Un momento después, por si es que has tocado otra cosa. */
+  function acabado(texto) {
+    const p = vista.pregunta;
+    if (!texto.isConnected || document.activeElement === texto || !texto.value.trim()) return;
+    if (!(p ? p.leido : contar.organizar(vista.cambio, con(), creado())).falta) return;
+    if (p) p.avisa = true;
+    if (p) $("#campos").innerHTML = campos(p);
+    else $("#previa").innerHTML = cambio(true);
+  }
+  raiz.addEventListener("beforeinput", (e) => { // «OK» en el teclado: lo cierra, para ver lo que ha salido
+    if (e.target.dataset.cambio !== "texto" || !["insertLineBreak", "insertParagraph"].includes(e.inputType)) return;
+    e.preventDefault();
+    e.target.blur();
+  });
   raiz.onchange = (e) => {
     const campo = e.target.dataset.cambio, p = vista.pregunta;
-    if (!["de", "a", "hasta"].includes(campo) || !e.target.value) return;
-    p[campo] = e.target.value;
-    if (campo === "de") p.a = null;
-    $("#tiempo").innerHTML = tiempo(p);
+    if (campo === "texto") return setTimeout(acabado, 350, e.target);
+    if (!["de", "a", "desde", "hasta"].includes(campo) || !e.target.value) return;
+    p.mano[campo] = e.target.value;
+    const c = completo(p);
+    if (campo === "desde") Object.assign($("[data-cambio=hasta]"), { min: c.desde, value: c.hasta });
+    $("#tiempo").innerHTML = tiempo(p, c);
   };
   pintar();
+  return { ocupado: () => Boolean(vista.pregunta?.texto || vista.cambio) };
 }

@@ -3,6 +3,7 @@
 //   datos-iphone/datos.json   lo del PC: calendario, horario, plan y novedades (movil/exportar.py)
 //   movil/novedades.json      lo del escaneo de cada mañana en la nube, si está
 import { DIAS_PLAZOS, GRUPOS } from "../generado/escritorio.js";
+import { sustituidos } from "./encargos.js";
 import { diasEntre, iso, leer, masDias } from "./fechas.js";
 
 const REPOSITORIO = "https://api.github.com/repos/juantm12/asistente-master/contents/";
@@ -111,11 +112,13 @@ function ultimoEscaneo(pc, nube) {
   return { fecha: nube.generado, campus: nube.fuentes?.campus?.estado, wuolah: nube.fuentes?.wuolah?.estado };
 }
 
-/** Tus planes: los del PC, con lo que has hecho aquí, y los que has montado en el iPhone. */
+/** Tus planes: los del PC, con lo que has hecho aquí, y los que has montado en el iPhone. Si chocan dos de la misma asignatura, uno
+    de cada sitio, vale el último: su id empieza por cuándo se hizo. */
 function juntarEncargos(pc, { encargos = [], avance = {}, quitados = [] }) {
   const delPc = (pc.encargos ?? []).filter((e) => !quitados.includes(e.id)).map((e) => ({ ...e,
     hechas: Object.fromEntries(Object.entries({ ...e.hechas, ...avance[e.id] }).filter(([, dia]) => dia)) }));
-  return [...delPc, ...encargos.map((e) => ({ ...e, hechas: { ...e.hechas } }))];
+  const todos = [...delPc, ...encargos.map((e) => ({ ...e, hechas: { ...e.hechas } }))];
+  return todos.filter((e) => !sustituidos(todos, e).some((x) => x.id > e.id));
 }
 
 /** Los temas de cada asignatura. En los que llevan su lista, con lo que ya has hecho, aquí o en el PC. */

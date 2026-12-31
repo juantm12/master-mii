@@ -1,7 +1,6 @@
 // Los planes a tu medida: «quiero hacer Automática hasta el 2 de enero, voy por el tema 2 y tengo 3 horas al día».
-// Las cuentas son las de plan/encargos.py, función a función (lo comprueba pruebas/test_encargos.py). Al final está lo que
-// solo hay aquí: entender lo que escribes o dictas, sin IA y sin mandarlo a ningún sitio.
-import { corta, diaSemana, diasEntre, iso, leer, masDias } from "./fechas.js";
+// Las cuentas son las de plan/encargos.py, función a función (lo comprueba pruebas/test_encargos.py).
+import { corta, diasEntre, leer } from "./fechas.js";
 
 const MIN_TEMA = 20, MAX_TAREA = 60, JUSTO = 1.4, APURAR = 1.15, OTRA_VUELTA = 0.7;
 
@@ -180,106 +179,14 @@ export const motivo = (encargo, tarea) => tarea.motivo
 
 /** «AyC · hasta el sáb 2 ene · día 1 de 3» */
 export function titulo(encargo, dia) {
-  const [desde, hasta] = [leer(encargo.desde), leer(encargo.hasta)], total = diasEntre(desde, hasta) + 1;
-  return `${encargo.sigla} · ${total === 1 ? "solo hoy" : `hasta el ${corta(hasta)} · día ${diasEntre(desde, dia) + 1} de ${total}`}`;
+  const [desde, hasta, hoy] = [encargo.desde, encargo.hasta, dia].map(leer), total = diasEntre(desde, hasta) + 1;
+  if (desde > hoy) return `${encargo.sigla} · ${total === 1 ? `el ${corta(desde)}` : `del ${corta(desde)} al ${corta(hasta)}`}`;
+  return `${encargo.sigla} · ${total === 1 ? "solo hoy" : `hasta el ${corta(hasta)} · día ${diasEntre(desde, hoy) + 1} de ${total}`}`;
 }
 
 export const activos = (encargos, dia) => encargos.filter((e) => e.desde <= dia && dia <= e.hasta);
+/** Los que empiezan después de ese día, por orden. */
+export const venideros = (encargos, dia) => encargos.filter((e) => e.desde > dia).sort((a, b) => (a.desde < b.desde ? -1 : a.desde > b.desde ? 1 : 0));
 /** Los que chocan con uno nuevo: de la misma asignatura y con algún día en común. Al guardarlo, lo sustituyen. */
 export const sustituidos = (encargos, nuevo) => encargos.filter((e) => e.sigla === nuevo.sigla
   && e.desde <= nuevo.hasta && nuevo.desde <= e.hasta);
-
-// ---- Entender lo que cuentas
-
-const ASIGNATURA = { AyC: /automatica|automatizacion|\bayc\b/, SEI: /electronic|\bsei\b/, SIF: /fabricacion|\bsif\b/,
-  TE: /electrica|tecnologia electrica/, TM: /maquinas|\btm\b/, TQ: /quimica|\btq\b/ };
-const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
-  "noviembre", "diciembre"];
-const SEMANA = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"];
-const CIFRAS = ["cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce"];
-const ROMANOS = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
-const HORAS = /(\d+) ?h ?(\d{2})\b|(\d+(?:[.,]\d+)?) ?(?:horas?|hs?)\b( y media)?|(\d+) ?min(?:utos?)?\b|\b(hora y media)\b|\b(media hora)\b/;
-
-/** Sin tildes ni mayúsculas, con los números en cifras («tres horas» → «3 horas») y sin «por la mañana», que no es un día. */
-const plano = (texto) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
-  .replace(/\b(?:la|cada) manana\b/g, " ").replace(/\buna?\b/g, "1")
-  .replace(new RegExp(`\\b(${CIFRAS.join("|")})\\b`, "g"), (n) => CIFRAS.indexOf(n));
-
-const numeroDe = (codigo) => +(/\d+/.exec(codigo)?.[0] ?? ROMANOS.indexOf(/[IVX]+$/.exec(codigo)?.[0] ?? "-"));
-
-function aMinutos(trozo) {
-  const m = HORAS.exec(trozo);
-  if (!m) return null;
-  if (m[1]) return +m[1] * 60 + +m[2];
-  if (m[3]) return Math.round(parseFloat(m[3].replace(",", ".")) * 60) + (m[4] ? 30 : 0);
-  return m[5] ? +m[5] : m[6] ? 90 : 30;
-}
-
-/** El día del que se habla: «hoy», «mañana», «el sábado», «el 2 de enero», «2/1». Siempre de hoy en adelante. */
-function diaDe(trozo, hoy) {
-  if (/\bpasado manana\b/.test(trozo)) return masDias(hoy, 2);
-  if (/\bhoy\b/.test(trozo)) return masDias(hoy, 0);
-  if (/\bmanana\b/.test(trozo)) return masDias(hoy, 1);
-  const semana = SEMANA.findIndex((d) => new RegExp(`\\b${d}\\b`).test(trozo));
-  if (semana >= 0) return masDias(hoy, ((semana - diaSemana(hoy) + 6) % 7) + 1);
-  const m = new RegExp(`\\b(?:el|dia) (?:dia )?(\\d{1,2})(?:(?: de (${MESES.join("|")}))|/(\\d{1,2}))?\\b(?! ?(?:h|min))`).exec(trozo);
-  if (!m || +m[1] < 1 || +m[1] > 31) return null;
-  const mes = m[2] ? MESES.indexOf(m[2]) : m[3] ? m[3] - 1 : null;
-  for (let n = 0; n < 366; n++) {
-    const d = masDias(hoy, n);
-    if (d.getDate() === +m[1] && (mes === null || d.getMonth() === mes)) return d;
-  }
-  return null;
-}
-
-/** El tema que nombras con sus palabras: «voy por destilación», «hasta los reactores». Valen las palabras largas que solo
-    salen en el nombre de un tema, y basta con que empiecen igual. */
-function porSuNombre(palabra, lista, asignatura) {
-  const de = lista.map((x) => plano(x.nombre).match(/[a-z]{6,}/g) ?? []);
-  const suyas = de.findIndex((palabras, i) => palabras.some((p) => p.slice(0, 7) === palabra.slice(0, 7) && !asignatura.test(p)
-    && !de.some((otras, k) => k !== i && otras.some((o) => o.slice(0, 7) === p.slice(0, 7)))));
-  return palabra.length >= 6 ? lista[suyas]?.codigo : undefined;
-}
-
-/** De «automática hasta el 2 de enero, 3 horas al día, voy por el tema 2» saca lo que se entienda:
-    {sigla, que, de, a, hasta, minutos, dias}. `temas`: {sigla: {lista}}; `examen(sigla)`: el día de su examen, si lo hay. */
-export function entender(texto, hoy, temas, examen = () => null) {
-  const t = plano(texto), salida = { dias: {} };
-  const donde = Object.keys(temas).map((s) => [s, /\bTE\b/.test(texto) && s === "TE" ? texto.search(/\bTE\b/) : t.search(ASIGNATURA[s] ?? /$^/)])
-    .filter((x) => x[1] >= 0);
-  if (donde.length) salida.sigla = menorDe(donde)[0];
-
-  const lista = temas[salida.sigla]?.lista ?? [], codigo = (n) => lista.find((x) => numeroDe(x.codigo) === +n)?.codigo;
-  const pieza = "(?:temas?|t|bloques?|b|modulos?|m)";
-  const de = new RegExp(`\\b${pieza} ?-? ?(\\d{1,2})\\b(?: ?(?:al?|-|y) ?(?:el )?(?:${pieza} ?)?(\\d{1,2})\\b(?! ?(?:h|min|dias?|de ))|.*?hasta el ${pieza} ?(\\d{1,2})\\b)?`).exec(t);
-  if (de && codigo(de[1])) salida.de = codigo(de[1]);
-  if (de && codigo(de[2] ?? de[3])) salida.a = codigo(de[2] ?? de[3]);
-  for (const [campo, antes] of [["de", "por|desde|solo|con"], ["a", "hasta"]]) {
-    for (const m of t.matchAll(new RegExp(`\\b(?:${antes}) (?:(?:el|la|los|las|de) )*([a-z]{6,})`, "g"))) {
-      const suyo = porSuNombre(m[1], lista, ASIGNATURA[salida.sigla] ?? /$^/);
-      if (suyo) salida[campo] ??= suyo;
-    }
-  }
-
-  if (/\bsin (?:la )?teoria\b|\bsolo (?:los |con |de |hacer )*(?:problemas|ejercicios)\b/.test(t)) salida.que = "problemas";
-  else if (/\bsin problemas\b|\bsolo (?:el |la |las |los |con |de )*(?:teoria|test|preguntas|banco)\b/.test(t)) salida.que = "teoria";
-
-  const fin = /\bhasta (.*)/.exec(t.replace(new RegExp(`hasta el ${pieza} ?\\d{1,2}`), ""))?.[1].split(/[,;.]| y /)[0];
-  const dura = /(de aqui a|dentro de)? ?(\d{1,2}) (dias|semanas?)\b/.exec(t);
-  if (fin && /examen/.test(fin) && examen(salida.sigla)) salida.hasta = iso(masDias(examen(salida.sigla), -1));
-  else if (fin && diaDe(`el ${fin.replace(/^(el|dia) /, "")}`, hoy)) salida.hasta = iso(diaDe(`el ${fin.replace(/^(el|dia) /, "")}`, hoy));
-  else if (dura) salida.hasta = iso(masDias(hoy, dura[2] * (dura[3] === "dias" ? 1 : 7) - (dura[1] ? 0 : 1)));
-
-  let sueltos = []; // «hoy y mañana, 3 horas»: los días que esperan su tiempo
-  for (const trozo of t.split(/[,;.](?!\d)|\by (?=(?:hoy|manana|pasado|el|la) )/)) {
-    const minutos = aMinutos(trozo), dia = /\bhasta\b/.test(trozo) ? null : diaDe(trozo, hoy);
-    if (dia) sueltos.push(iso(dia));
-    if (minutos === null) continue;
-    if (sueltos.length) for (const d of sueltos) salida.dias[d] = minutos;
-    else salida.minutos ??= minutos;
-    sueltos = [];
-  }
-  const nombrados = [...Object.keys(salida.dias), ...sueltos].sort();
-  if (!salida.hasta && nombrados.length) salida.hasta = nombrados.at(-1);
-  return salida;
-}
