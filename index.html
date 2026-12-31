@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="format-detection" content="telephone=no, date=no, address=no, email=no">
-<!-- Solo se carga lo que va dentro de la app; con quien único habla es con GitHub, para traer los datos con la clave -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' capacitor:; style-src 'self' 'unsafe-inline' capacitor:; font-src 'self' capacitor:; img-src 'self' data: capacitor:; connect-src 'self' capacitor: https://api.github.com; manifest-src 'self' capacitor:; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<!-- Solo se carga lo que va dentro de la app; solo habla con GitHub, para traer los datos con la clave, y con Gemini, si le pones la suya -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' capacitor:; style-src 'self' 'unsafe-inline' capacitor:; font-src 'self' capacitor:; img-src 'self' data: capacitor:; connect-src 'self' capacitor: https://api.github.com https://generativelanguage.googleapis.com; manifest-src 'self' capacitor:; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Máster MII</title>
 <!-- Para añadirla desde Safari a la pantalla de inicio; y que los buscadores no la enseñen -->
 <meta name="robots" content="noindex, nofollow">

@@ -6,10 +6,11 @@ import * as conectar from "./conectar.js";
 import * as misDatos from "./datos.js";
 import { resolver } from "./ejemplo.js";
 import { corta, diasEntre, hora, iso, leer } from "./fechas.js";
+import * as gemini from "./gemini.js";
 import * as horario from "./horario.js";
 import * as hoy from "./hoy.js";
 
-const VERSION = "0.5";
+const VERSION = "0.6";
 const MAS = { icono: "more_horiz", nombre: "Más" };
 const BARRA = [...PESTANAS.slice(0, 4), MAS];
 const EN_MAS = PESTANAS.slice(4);
@@ -23,6 +24,7 @@ const pantalla = document.getElementById("pantalla");
 const barra = document.getElementById("barra");
 const mensaje = document.getElementById("mensaje");
 let actual = "Hoy", dia = null, montada = null, temporizador = 0, mirado = 0, fallo = "", porPintar = false;
+let antes = null; // lo tuyo, como estaba antes de lo último que ha organizado la IA
 const donde = {}; // por dónde ibas en cada pestaña
 
 function avisar(texto) {
@@ -35,8 +37,14 @@ function avisar(texto) {
 const invitacion = () => aviso("science", "Estos datos son inventados, para ver el aspecto.")
   + `<div class="tarjeta-app invitacion">${boton("conectar", "link", "Conecta tus datos de verdad")}</div>`;
 
-/** Guarda en el iPhone lo que marcas y organizas en Hoy. */
-function anotar({ minutos, tarea, hecha, vistas, encargos, quitar, avance, hecho, automatico }) {
+/** Guarda en el iPhone lo que marcas y organizas en Hoy. `recordar`: cómo está ahora, por si luego quieres `deshacer`. */
+function anotar({ minutos, tarea, hecha, vistas, encargos, quitar, avance, hecho, automatico, recordar, deshacer }) {
+  if (recordar) antes = misDatos.mio();
+  if (deshacer) {
+    misDatos.guardarMio(antes);
+    repintar();
+  }
+  if (recordar || deshacer) return;
   const mio = misDatos.mio(), hoyIso = iso(new Date());
   if (minutos) mio.minutos = minutos;
   if (vistas) mio.vistas = [...new Set([...mio.vistas, ...vistas])];
@@ -112,7 +120,11 @@ function pintarMas() {
     + `${fallo ? `<p class="fallo">${escapar(fallo)}.</p>` : ""}<div class="pie-tarjeta">${boton("actualizar", "refresh", "Actualizar")}`
     + `${boton("conectar", "key", "Cambiar la clave")}</div>${boton("olvidar", "delete", "Quitar mis datos de este iPhone")}</div>`
     : `<div class="tarjeta-app invitacion">${boton("conectar", "link", "Conecta tus datos de verdad")}</div>`;
-  pantalla.innerHTML = cabecera("Más", "Las otras pestañas de la app del PC") + datos + `<div class="tarjeta filas">${EN_MAS.map((p) =>
+  const suIA = !copia ? "" : `<div class="tarjeta-app"><div class="etiqueta"><span>La IA del plan</span></div><p class="caption">`
+    + (gemini.hayClave() ? `Gemini te organiza el plan cuando le escribes.</p><div class="pie-tarjeta">${boton("ia", "key", "Cambiar la clave")}`
+      + `${boton("quitaria", "delete", "Quitarla")}</div></div>`
+      : `Ahora lo que escribes en el plan lo lee la app, con unas reglas. Una IA te entiende mejor, y es gratis.</p>${boton("ia", "auto_awesome", "Ponle una IA")}</div>`);
+  pantalla.innerHTML = cabecera("Más", "Las otras pestañas de la app del PC") + datos + suIA + `<div class="tarjeta filas">${EN_MAS.map((p) =>
     `<div class="fila">${simbolo(p.icono)}<span>${escapar(p.nombre)}</span><span class="tipo">Fase 2</span></div>`).join("")}</div>`
     + `<p class="pie">Máster MII para iPhone · versión ${VERSION}, de prueba</p>`;
 }
@@ -135,7 +147,8 @@ async function pintar() {
   if (actual === "Hoy") await pintarHoy();
   else if (actual === "Horario") pintarHorario();
   else if (actual === "Más") pintarMas();
-  else if (actual === "Conectar") conectar.montar(pantalla, () => { fallo = ""; mirado = Date.now(); avisar("Conectado"); ir("Hoy"); });
+  else if (actual === "Conectar") conectar.tusDatos(pantalla, () => { fallo = ""; mirado = Date.now(); avisar("Conectado"); ir("Hoy"); });
+  else if (actual === "IA") conectar.laIA(pantalla, () => { avisar("Listo. Escríbele en el Plan del Día"); ir("Hoy"); });
   else pintarPendiente(actual);
 }
 
@@ -163,7 +176,9 @@ async function actualizar({ aMano = false } = {}) {
 const acciones = {
   conectar: () => ir("Conectar"),
   actualizar: () => actualizar({ aMano: true }),
-  olvidar: () => { misDatos.olvidar(); fallo = ""; avisar("Quitados. Si quieres anular también la clave, bórrala en GitHub"); ir("Hoy"); },
+  ia: () => ir("IA"),
+  quitaria: () => { gemini.olvidar(); avisar("Quitada. Si quieres anular también la clave, bórrala en Google"); pintarMas(); },
+  olvidar: () => { misDatos.olvidar(); gemini.olvidar(); fallo = ""; avisar("Quitados. Si quieres anular también la clave, bórrala en GitHub"); ir("Hoy"); },
 };
 pantalla.addEventListener("click", (toque) => acciones[toque.target.closest?.("[data-accion]")?.dataset.accion]?.());
 

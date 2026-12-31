@@ -3,10 +3,27 @@
 import { corta, diasEntre, leer } from "./fechas.js";
 
 const MIN_TEMA = 20, MAX_TAREA = 60, JUSTO = 1.4, APURAR = 1.15, OTRA_VUELTA = 0.7;
+const DESCANSO = 10, SEGUIDO = 70; // minutos: lo que dura un descanso, y lo más que se estudia seguido
 
-const a5 = (minutos) => Math.floor((minutos + 2.5) / 5) * 5;
+export const a5 = (minutos) => Math.floor((minutos + 2.5) / 5) * 5;
 const sumar = (lista) => lista.reduce((n, x) => n + x, 0);
 const menorDe = (lista) => lista.reduce((m, x) => (x[1] < m[1] ? x : m));
+
+const dos = (n) => String(n).padStart(2, "0");
+/** 990 → «16:30»; pasada la medianoche, 1500 → «01:00» */
+export const aHora = (minutos) => `${dos(Math.floor(minutos / 60) % 24)}:${dos(minutos % 60)}`;
+
+/** Los descansos que lleva dentro un rato con hora: de 16:00 a 20:00 es [960, 1200], los minutos desde las 00:00. */
+const descansosDe = (de, a) => Math.max(0, Math.floor((a - de - DESCANSO) / SEGUIDO));
+/** Los minutos de estudio de los ratos de un día, sin contar los descansos. */
+export const deEstudio = (franjas) => sumar(franjas.map(([de, a]) => a - de - DESCANSO * descansosDe(de, a)));
+
+/** Las que ha pedido para ese día a una hora («el lunes simulacro de 4 a 6»), por orden. */
+export const aSuHora = (tareas, dia) => tareas.filter((t) => t.dia === dia && (t.hora ?? null) !== null).sort((x, y) => x.hora - y.hora);
+
+/** Lo que queda de esos ratos alrededor de las tareas que ya tienen su hora. */
+export const libres = (franjas, fijas) => fijas.reduce((quedan, t) => quedan.flatMap(([x, y]) =>
+  [[x, Math.min(y, t.hora)], [Math.max(x, t.hora + t.minutos), y]].filter(([de, a]) => a - de >= 10)), franjas);
 
 /** Una tarea o, si es larga, varias iguales: «… (1 de 2)». El título la identifica dentro del plan. */
 function enTareas(tema, tipo, titulo, minutos) {
@@ -75,15 +92,21 @@ function deSuLista(temas, estudio) {
 }
 
 /** Las tareas para esos temas en `total` minutos, en orden, los códigos de los temas que no caben y, si salen de su lista,
-    cuántos ejercicios no caben. */
-function tareas(sigla, temas, total, problemas, final) {
-  const [repaso, simulacro] = cierre(total, final), estudio = total - repaso - simulacro;
-  const [lista, no_caben] = temas[0].ejercicios ? deSuLista(temas, estudio) : porPeso(temas, estudio, problemas);
+    cuántos ejercicios no caben. Delante van las que ha pedido él (`suyas`); el resto del tiempo, si queda y no son `soloEsas`, con
+    lo de siempre. */
+function tareas(sigla, temas, total, problemas, final, suyas, soloEsas) {
+  if (soloEsas) return [suyas, [], 0];
+  const [repaso, simulacro] = cierre(total, final), estudio = total - repaso - simulacro - sumar(suyas.map((t) => t.minutos));
+  const cabe = estudio >= 10 || !suyas.length;
+  let lista = [], fuera = [], sobran = 0;
+  if (temas[0]?.ejercicios) [lista, sobran] = cabe ? deSuLista(temas, estudio) : [[], porHacer(temas).length];
+  else if (temas.length && cabe) [lista, fuera] = porPeso(temas, estudio, problemas);
+  lista = [...suyas, ...lista];
   if (repaso && lista.length) lista.push(...enTareas(null, "repaso", `Repasa lo que peor llevas de ${sigla}`, repaso));
   if (simulacro && lista.length) {
     lista.push(...enTareas(null, "simulacro", `Simulacro de examen de ${sigla}, con reloj`, simulacro));
   }
-  return temas[0].ejercicios ? [lista, [], no_caben] : [lista, no_caben, 0];
+  return [lista, fuera, sobran];
 }
 
 /** Teoría y ejercicios de cada tema, con más tiempo para los que más cuentan, y los códigos de los que no caben. */
@@ -122,21 +145,31 @@ export const solo = (temas, que) => (que === "todo" || !mezcla(temas) ? temas : 
   ejercicios: t.ejercicios.filter((x) => (x.tipo === "preguntas") === (que === "teoria")) })).filter((t) => t.ejercicios.length));
 
 /** Un plan nuevo, del tema `de` al tema `a`. `minutos`: {día: minutos}, de hoy al último (0, descanso); `temas`, ya con solo
-    lo que se quiera hacer (`que`). */
-export function crear(sigla, de, a, minutos, temas, problemas, creado, que = "todo") {
-  const codigos = temas.map((t) => t.codigo), dias = Object.keys(minutos).sort();
-  const [lista, fuera, sobran] = tareas(sigla, temas.slice(codigos.indexOf(de), codigos.indexOf(a) + 1),
-    sumar(Object.values(minutos)), problemas, a === codigos.at(-1));
+    lo que se quiera hacer (`que`). `franjas`: {día: [[de, a]]}, los días que tengan hora. `pedido`: {temas: [códigos, en su orden],
+    fuera: [títulos], solo: si solo quiere las `suyas`}, y `suyas`, las tareas que ha pedido él, cada una con su `dia` y su `hora`
+    (null, cuando toque). */
+export function crear(sigla, de, a, minutos, temas, problemas, creado, que = "todo", franjas = {}, pedido = null, suyas = []) {
+  const codigos = temas.map((t) => t.codigo), dias = Object.keys(minutos).sort(), p = pedido ?? { temas: [], fuera: [], solo: false };
+  let mios = p.temas.length ? p.temas.map((c) => temas[codigos.indexOf(c)]) : temas.slice(codigos.indexOf(de), codigos.indexOf(a) + 1);
+  const aparte = new Set([...suyas.map((t) => t.titulo), ...p.fuera]);
+  if (aparte.size) {
+    mios = mios.map((t) => (t.ejercicios ? { ...t, ejercicios: t.ejercicios.filter((x) => !aparte.has(x.titulo)) } : t))
+      .filter((t) => !t.ejercicios || t.ejercicios.length);
+  }
+  const [lista, fuera, sobran] = tareas(sigla, mios, sumar(Object.values(minutos)), problemas, a === codigos.at(-1) && !p.temas.length,
+    suyas, p.solo);
   return { id: `${creado} ${sigla}`, sigla, de, a, desde: dias[0], hasta: dias.at(-1),
-    minutos: Object.fromEntries(dias.map((d) => [d, minutos[d]])), tareas: lista, fuera, sobran, que, hechas: {} };
+    minutos: Object.fromEntries(dias.map((d) => [d, minutos[d]])), tareas: lista, fuera, sobran, que, hechas: {},
+    ...(Object.keys(franjas).length ? { franjas } : {}), ...(pedido ? { pedido } : {}) };
 }
 
 const pendientes = (encargo, dia) => encargo.tareas.filter((t) => (encargo.hechas[t.titulo] ?? dia) >= dia);
 
-/** Las tareas de un día, más cortas (o hasta un 25 % más largas) para llenar su tiempo sin pasarse. */
+/** Las tareas de un día, más cortas (o hasta un 25 % más largas) para llenar su tiempo sin pasarse. Las que ha pedido él (con `dia`,
+    aunque sea null) no se alargan. */
 function ajustar(lista, minutos, estirar) {
   const escala = Math.min(minutos / sumar(lista.map((t) => t.minutos)), estirar ? 1.25 : 1);
-  const salida = lista.map((t) => ({ ...t, minutos: Math.max(10, a5(t.minutos * escala)) }));
+  const salida = lista.map((t) => ({ ...t, minutos: Math.max(10, a5(t.minutos * ("dia" in t ? Math.min(escala, 1) : escala))) }));
   let sobra = sumar(salida.map((t) => t.minutos)) - minutos; // lo que se ha ido al redondear, de las más largas
   for (const t of [...salida].sort((x, y) => y.minutos - x.minutos)) {
     if (sobra > 0 && t.minutos > 10) { t.minutos -= 5; sobra -= 5; }
@@ -144,24 +177,68 @@ function ajustar(lista, minutos, estirar) {
   return salida;
 }
 
-/** Lo que toca cada día, de `dia` al último: lo que no estaba hecho antes, en orden y según el tiempo de cada uno. */
+/** Las tareas de un rato con hora, seguidas desde que empieza, con sus descansos entre una y otra. */
+function conHora(lista, empieza, descansos) {
+  if (empieza === null) return lista;
+  let seguido = 0;
+  return lista.map((t) => {
+    if (descansos && seguido && seguido + t.minutos > SEGUIDO) {
+      empieza += DESCANSO;
+      descansos -= 1;
+      seguido = 0;
+    }
+    const suya = { ...t, empieza };
+    empieza += t.minutos;
+    seguido += t.minutos;
+    return suya;
+  });
+}
+
+/** Lo que toca cada día, de `dia` al último: lo que no estaba hecho antes, en orden y según el tiempo de cada uno, y los días con
+    hora, cada tarea con la suya (`empieza`). Lo que ha pedido para un día y una hora va justo ahí; lo que solo tiene día, ese día o, si
+    se le pasó o descansa, el siguiente que pueda. */
 export function reparto(encargo, dia) {
-  const minutos = encargo.minutos, dias = Object.keys(minutos).filter((d) => d >= dia && minutos[d] > 0).sort();
-  const quedan = pendientes(encargo, dia), salida = Object.fromEntries(dias.map((d) => [d, []]));
-  if (!dias.length || !quedan.length) return salida;
-  const tiempo = sumar(dias.map((d) => minutos[d])), trabajo = sumar(quedan.map((t) => t.minutos));
+  const porHacer = pendientes(encargo, dia), salida = {}, ratos = [], puestas = new Set(); // ratos: [día, cuándo empieza, minutos, descansos]
+  for (const d of Object.keys(encargo.minutos).filter((x) => x >= dia && encargo.minutos[x] > 0).sort()) {
+    const fijas = aSuHora(porHacer, d), franjas = encargo.franjas?.[d], resto = encargo.minutos[d] - sumar(fijas.map((t) => t.minutos));
+    salida[d] = fijas.map((t) => ({ ...t, empieza: t.hora }));
+    for (const t of fijas) puestas.add(t.titulo);
+    if (franjas) ratos.push(...libres(franjas, fijas).map(([de, a]) => [d, de, deEstudio([[de, a]]), descansosDe(de, a)]));
+    else if (resto >= 10) ratos.push([d, null, resto, 0]);
+  }
+  const quedan = porHacer.filter((t) => !puestas.has(t.titulo)), toca = ratos.map(() => []);
+  if (!ratos.length || !quedan.length) return salida;
+  const hueco = (i) => Math.max(0, ratos[i][2] - sumar(toca[i].map((t) => t.minutos)));
+  const sueltas = quedan.filter((t) => !t.dia);
+  for (const t of quedan.filter((x) => x.dia)) { // de ese día, el primer rato en el que cabe o, si no cabe en ninguno, el más vacío
+    const cual = (ratos.find((r) => r[0] >= t.dia) ?? ratos.at(-1))[0], suyos = ratos.flatMap((r, i) => (r[0] === cual ? [i] : []));
+    toca[suyos.find((i) => hueco(i) >= t.minutos) ?? suyos.reduce((x, i) => (hueco(i) > hueco(x) ? i : x))].push(t);
+  }
+  let libre = ratos.map((_, i) => hueco(i));
+  if (!libre.some(Boolean)) libre = ratos.map((r) => r[2]);
+  const tiempo = sumar(libre), trabajo = sumar(sueltas.map((t) => t.minutos));
   let hecho = 0;
-  for (const t of quedan) { // a cada una, el día en el que cae su mitad
+  for (const t of sueltas) { // a cada una, el rato en el que cae su mitad
     const centro = (hecho + t.minutos / 2) * tiempo / trabajo;
     hecho += t.minutos;
     let acumulado = 0;
-    salida[dias.find((d) => centro < (acumulado += minutos[d]))].push(t);
+    toca[libre.findIndex((m) => centro < (acumulado += m))].push(t);
   }
-  // hoy hay tiempo: que no se quede sin nada por ser larga la primera
-  if (!salida[dias[0]].length) salida[dias[0]].push(salida[dias.find((d) => salida[d].length)].shift());
-  const estirar = trabajo >= tiempo * 0.9; // si vas por delante, no: mejor acabar antes
-  return Object.fromEntries(dias.map((d) => [d, salida[d].length ? ajustar(salida[d], minutos[d], estirar) : []]));
+  if (sueltas.length && !salida[ratos[0][0]].length && !toca.some((suyo, i) => ratos[i][0] === ratos[0][0] && suyo.length)) {
+    const otro = toca.find((suyo) => suyo.includes(sueltas[0])); // el primer día hay tiempo: que no se quede sin nada por ser larga
+    otro.splice(otro.indexOf(sueltas[0]), 1); // la primera
+    toca[0].push(sueltas[0]);
+  }
+  const estirar = sumar(quedan.map((t) => t.minutos)) >= sumar(ratos.map((r) => r[2])) * 0.9; // si vas por delante, no: mejor acabar antes
+  ratos.forEach(([d, empieza, m, descansos], i) => {
+    if (toca[i].length) salida[d].push(...conHora(ajustar(toca[i], m, estirar), empieza, descansos));
+  });
+  for (const tareas of Object.values(salida)) tareas.sort((x, y) => (x.empieza ?? -1) - (y.empieza ?? -1));
+  return salida;
 }
+
+/** «16:00–17:00» o, si ese día no tiene hora, «60 min» */
+export const cuando = (t) => (t.empieza === undefined ? `${t.minutos} min` : `${aHora(t.empieza)}–${aHora(t.empieza + t.minutos)}`);
 
 /** Lo que conviene saber de un plan: los temas que no caben, o que ya no da tiempo. */
 export function aviso(encargo, dia) {
@@ -173,6 +250,9 @@ export function aviso(encargo, dia) {
   const n = encargo.sobran;
   return n ? `Con este tiempo no cabe todo: ${n > 1 ? `quedan ${n} ejercicios` : "queda 1 ejercicio"} para otro plan.` : "";
 }
+
+/** Dónde está la solución de un ejercicio, si su motivo lo dice: «Cayó en un examen. Solución: tu PDF de destilación, 7.8». */
+export const solucion = (motivo) => motivo.split("Solución: ").slice(1).join("Solución: ");
 
 export const motivo = (encargo, tarea) => tarea.motivo
   || (tarea.peso ? `Peso ${Math.round(tarea.peso)} % en el examen` : `Para cerrar tu plan de ${encargo.sigla}`);

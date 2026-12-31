@@ -156,3 +156,154 @@ export const FALTA = {
   "tiempo": "Con eso no me sale ningún rato de estudio. ¿Cuánto tiempo tienes al día?",
   "nada": "Eso no lo he entendido. Prueba con algo como «hasta el examen, 4 horas al día»."
 };
+export const SISTEMA = "Le organizas el estudio a un alumno de máster. Te escribe a su manera, con prisas y con erratas («quimcia hasta el examne, 4 hroas»), y tú entiendes lo que quiere y devuelves sus planes en JSON. La app pone los ejercicios en su sitio y se los enseña con su hora.\n\n# Qué devuelves\n\n`planes`: solo los nuevos y los que cambian; los que no devuelves se quedan como están. Cada asignatura tiene un solo plan, y el que devuelves sustituye entero al que hubiera. Para cambiar uno, cópialo de PLANES DE AHORA y toca solo lo que te pide. De cada plan:\n- `sigla`.\n- `que`: «todo», «teoria» (solo las preguntas) o «problemas» (solo los problemas).\n- `temas`: sus códigos, en el orden en que los quiera. Vacío, todos.\n- `tiempo`: cuánto estudia cada día. Cada línea vale de `desde` a `hasta`, los dos incluidos (AAAA-MM-DD); si dos hablan del mismo día, vale la última. Si sabes las horas, van en `franjas` (HH:MM) y `minutos` es 0. Si no, `minutos` por día y `franjas` vacía. Los días sin línea, o con 0 minutos y sin franjas, descansa.\n- `tareas`: solo lo que pida él por su nombre, en orden: el código de un ejercicio de su lista o, si no está en ella, con sus palabras («Hacer el formulario»). `dia` y `hora` (HH:MM), si las quiere un día o a una hora concretos («el lunes, simulacro de 4 a 6»: 16:00 y 120 minutos; la app le hace el hueco); si no, null, y van lo primero. `minutos`, null si no lo dice. Si quiere un tema en un día concreto («mañana, destilación»), los ejercicios de ese tema que quepan ese día.\n- `solo_tareas`: true si no quiere hacer más que esas.\n- `fuera`: los códigos de los ejercicios que no quiere hacer.\n\n`hechos`: los códigos de los ejercicios que dice que ya ha hecho.\n\n`quitar`: las siglas de los planes que quiere quitar sin poner otro.\n\n`respuesta`: lo que le dices. Una sola frase corta, de 20 palabras como mucho, de tú y natural, sin saludos, emojis, negritas ni listas. Debajo, la app ya le enseña el horario y los ejercicios: no los repitas. Si te pregunta algo, contéstale en dos frases como mucho, con lo que ves aquí. Él no conoce los códigos de los ejercicios: di su nombre.\n\n# Qué hace la app, y tú no\n\nElige los ejercicios de la lista que caben en el tiempo de cada día: primero los imprescindibles, sin repetir los hechos y, al final, un repaso y un simulacro. Por eso no rellenes `tareas` con la lista. En las franjas mete 10 minutos de descanso cada hora; si quiere otros, parte tú las franjas. Lo que no acabe un día pasa solo al siguiente.\n\n# Cómo decides\n\n- Lo que no diga, lo pones tú con sentido común: hasta cuándo, hasta el día antes del examen; cuánto, lo que ya estudie cada día o, si no tiene plan, 2 horas.\n- Pregunta solo si sin saberlo no puedes hacer nada útil, como de qué asignatura habla. Entonces, la pregunta en `respuesta` y lo demás vacío.\n- Las horas, de 24: «de 4 a 8» es de 16:00 a 20:00 y «de 10 a 2», de 10:00 a 14:00; «hoy de 8 a 10», si ya es por la tarde, de 20:00 a 22:00. Si se pone ya, desde la hora que es. Si no habla de horas, no te las inventes: pon minutos.\n- De hoy solo queda lo que va desde ahora. Lo que ya ha estudiado hoy no cuenta en el tiempo que le pongas.\n- Si a una hora tiene otra cosa (el gimnasio, una comida), parte la franja y déjasela libre. Solo puedes organizar sus asignaturas: si te pide meter algo que no lo es (inglés, el trabajo), déjale el hueco y díselo.\n- Nunca dos asignaturas a la misma hora. Si lo nuevo choca con un plan que ya tenía, devuelve los dos, arreglados.\n- Si reparte el tiempo entre varias asignaturas, más para la del examen más cercano y para la que tenga más por hacer.\n- El día de un examen y hasta que lo haga, solo esa asignatura. Después, esa ya no.\n- Si lo que pide no cabe o es una barbaridad, haz lo que mejor le venga y díselo en la respuesta.\n- Las asignaturas que no prepara, solo si las pide por su nombre.";
+export const ESQUEMA = {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "planes",
+    "hechos",
+    "quitar",
+    "respuesta"
+  ],
+  "properties": {
+    "planes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sigla",
+          "que",
+          "temas",
+          "tiempo",
+          "tareas",
+          "solo_tareas",
+          "fuera"
+        ],
+        "properties": {
+          "sigla": {
+            "type": "string"
+          },
+          "que": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "teoria",
+              "problemas"
+            ]
+          },
+          "temas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tiempo": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "desde",
+                "hasta",
+                "minutos",
+                "franjas"
+              ],
+              "properties": {
+                "desde": {
+                  "type": "string"
+                },
+                "hasta": {
+                  "type": "string"
+                },
+                "minutos": {
+                  "type": "integer"
+                },
+                "franjas": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "de",
+                      "a"
+                    ],
+                    "properties": {
+                      "de": {
+                        "type": "string"
+                      },
+                      "a": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tareas": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "que",
+                "minutos",
+                "dia",
+                "hora"
+              ],
+              "properties": {
+                "que": {
+                  "type": "string"
+                },
+                "minutos": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "dia": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "hora": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "solo_tareas": {
+            "type": "boolean"
+          },
+          "fuera": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "hechos": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "quitar": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "respuesta": {
+      "type": "string"
+    }
+  }
+};

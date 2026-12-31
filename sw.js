@@ -7,7 +7,7 @@ const ARCHIVOS = [
   "generado/escritorio.js", "generado/estilos.css", "generado/horario.js",
   "iconos/icono-180.png", "iconos/icono-192.png", "iconos/icono-512.png",
   "js/app.js", "js/componentes.js", "js/conectar.js", "js/contar.js", "js/cronograma.js", "js/datos.js", "js/ejemplo.js",
-  "js/encargos.js", "js/entender.js", "js/eventos.js", "js/fechas.js", "js/horario.js", "js/hoy.js", "js/plan.js",
+  "js/encargos.js", "js/entender.js", "js/eventos.js", "js/fechas.js", "js/gemini.js", "js/horario.js", "js/hoy.js", "js/organizador.js", "js/plan.js",
   "letras/barlow-condensed-500.woff2", "letras/barlow-condensed-600.woff2", "letras/barlow-condensed-700.woff2",
   "letras/ibm-plex-mono-400.woff2", "letras/ibm-plex-mono-500.woff2", "letras/ibm-plex-mono-600.woff2",
   "letras/ibm-plex-sans.woff2", "letras/iconos.woff2", "letras/source-sans-cursiva.woff2", "letras/source-sans.woff2",

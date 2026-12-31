@@ -1,6 +1,7 @@
-// La tarjeta «Plan del Día». Primero pregunta qué vas a estudiar: se cuenta escribiendo o dictando (contar.js) o se elige tocando,
-// y organiza los días hasta la fecha que digas (encargos.js). Después, cada día enseña lo que toca y, para cambiar el plan, se le
-// escribe otra vez. Si prefieres no decidir, queda el que calcula el PC.
+// La tarjeta «Plan del Día». Primero pregunta qué vas a estudiar: se cuenta escribiendo o dictando, o se elige tocando, y organiza
+// los días hasta la fecha que digas (encargos.js). Después, cada día enseña lo que toca y, para cambiar el plan, se le escribe otra vez.
+// Con la clave de Gemini, lo que escribes lo lee él, decide y te contesta (organizador.js); sin ella, o si no puede, lo leen las reglas
+// de la app (contar.js), que te enseñan lo que han entendido antes de guardarlo. Si prefieres no decidir, queda el que calcula el PC.
 import { ASI_SE_LLAMA, FALTA, MINUTOS } from "../generado/escritorio.js";
 import { POR_SIGLA, boton, escapar, punto, segmentos, simbolo } from "./componentes.js";
 import * as contar from "./contar.js";
@@ -8,12 +9,17 @@ import * as encargos from "./encargos.js";
 import { mas } from "./entender.js";
 import { proximo } from "./eventos.js";
 import { corta, cuando, diasEntre, iso, leer, mayuscula } from "./fechas.js";
+import * as gemini from "./gemini.js";
+import { organizar } from "./organizador.js";
 
 const PASO = 30, POCOS = 7; // minutos que suma cada toque, y hasta cuántos días se enseñan uno a uno sin pedirlo
 const DE_UNA_VEZ = 3; // de los próximos días, cuántos salen al principio
 const PARA_EMPEZAR = "Por ejemplo: «química hasta el examen, 4 horas al día, y luego automática hasta el 12». O elige aquí:";
 const PARA_CAMBIARLO = "Por ejemplo: «mejor 3 horas» o «mañana descanso». O cámbialo aquí:";
 const CAMBIOS = "Por ejemplo: «mejor 3 horas», «mañana descanso» o «y luego automática hasta el 12».";
+const CON_IA = { empezar: "Por ejemplo: «química hasta el examen, hoy de 8 a 10 y los demás días de 10 a 2». O elige aquí:",
+  cambios: "Por ejemplo: «mejor de 5 a 8», «mañana descanso» o «y luego automática hasta el 12»." };
+const CHARLA = 4; // de lo que os habéis dicho, lo último que se le recuerda a la IA
 const { horas } = contar;
 
 const sumar = (lista) => lista.reduce((n, t) => n + t.minutos, 0);
@@ -21,10 +27,11 @@ const sumar = (lista) => lista.reduce((n, t) => n + t.minutos, 0);
 const enLista = (cosas) => (cosas.length > 1 ? `${cosas.slice(0, -1).join(", ")} y ${cosas.at(-1)}` : cosas[0]);
 
 function filaTarea(t, abierto, accion) {
-  const a = POR_SIGLA[t.sigla], id = escapar(t.id);
+  const a = POR_SIGLA[t.sigla], id = escapar(t.id), conHora = t.empieza !== undefined, solucion = encargos.solucion(t.motivo ?? "");
   return `<div class="tarea"><label><input type="checkbox" data-accion="${accion}" data-valor="${id}"${t.hecha ? " checked" : ""}>`
-    + `<span class="caja"></span><span class="texto">${punto(a?.color ?? "var(--apagado)")}`
-    + `${a ? `<b>${a.sigla}</b> · ` : ""}${escapar(t.titulo)}\u00a0· ${t.minutos}\u00a0min</span></label>`
+    + `<span class="caja"></span><span class="texto">${conHora ? `<b class="hora">${encargos.cuando(t)}</b>` : ""}${punto(a?.color ?? "var(--apagado)")}`
+    + `${a ? `<b>${a.sigla}</b> · ` : ""}${escapar(t.titulo)}${conHora ? "" : `\u00a0· ${t.minutos}\u00a0min`}`
+    + `${solucion ? `<small>Solución: ${escapar(solucion)}</small>` : ""}</span></label>`
     + `<button type="button" class="ayuda" data-accion="motivo" data-valor="${id}" aria-expanded="${abierto}" `
     + `aria-label="Por qué esta tarea">${simbolo("help")}</button>`
     + `${abierto ? `<p class="motivo">${escapar(t.motivo)}</p>` : ""}</div>`;
@@ -34,8 +41,8 @@ const cabeza = (tareas) => `<div class="etiqueta"><span>Plan del Día</span><spa
   + `${sumar(tareas.filter((t) => t.hecha))} de ${sumar(tareas)} min</span></div>`;
 
 const caption = (texto) => `<p class="caption">${texto}</p>`;
-const cuadro = (texto, invita) => `<label class="cuentame">${simbolo("chat")}<textarea data-cambio="texto" rows="1" `
-  + `placeholder="${escapar(invita)}" aria-label="Cuéntame qué quieres estudiar" autocomplete="off" enterkeyhint="done">${escapar(texto)}</textarea></label>`;
+const cuadro = (texto, invita, tecla) => `<label class="cuentame">${simbolo("chat")}<textarea data-cambio="texto" rows="1" `
+  + `placeholder="${escapar(invita)}" aria-label="Cuéntame qué quieres estudiar" autocomplete="off" enterkeyhint="${tecla}">${escapar(texto)}</textarea></label>`;
 const organizame = (accion, listo = true) => `<button type="button" class="boton-lleno" data-accion="${accion}"${listo ? "" : " disabled"}>`
   + `${simbolo("auto_awesome")}<span>Organízame</span></button>`;
 const falta = (que) => `<p class="falta">${escapar(FALTA[que])}</p>`;
@@ -47,7 +54,10 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
   const examen = (sigla) => (examenes[sigla] ??= [proximo(datos.eventos.filter((e) => e.sigla === sigla), ["examen", "parcial"], hoy)
     ?.inicio.slice(0, 10) ?? null])[0];
   const con = () => ({ hoy: dia, temas: datos.temas, sin: datos.sin, encargos: datos.encargos ?? [], examen });
-  const vista = { minutos: datos.minutos ?? 60, motivos: new Set(), proximos: 0, pregunta: null, cambio: "" };
+  const vista = { minutos: datos.minutos ?? 60, motivos: new Set(), proximos: 0, pregunta: null, cambio: "",
+    pensando: "", dicho: null, sinIA: "", charla: [] }; // con la IA: lo que está leyendo, lo que contesta, por qué no ha podido y lo de antes
+  /** Si lo que escribes lo lee la IA. Cuando no puede con algo, eso lo leen las reglas de la app. */
+  const conIA = () => gemini.hayClave() && !vista.sinIA;
   const mios = () => encargos.activos(con().encargos, dia), luego = () => encargos.venideros(con().encargos, dia);
   const creado = () => `${iso(new Date())}T${new Date().toTimeString().slice(0, 8)}`;
 
@@ -106,8 +116,10 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
   const avisoJuntos = (siglas) => `Va a la vez que ${enLista(siglas.map(escapar))}. Si es para después, escribe «después de ${ASI_SE_LLAMA[siglas.at(-1)]}».`;
 
   function campos(p) {
-    if (p.leido.dichos?.length > 1) return previa(contar.organizar(p.texto, con(), creado(), p.sigla ?? ""), "organizar");
-    const arriba = !p.texto.trim() ? caption(p.cambia ? PARA_CAMBIARLO : PARA_EMPEZAR) : p.avisa && p.leido.falta ? falta(p.leido.falta) : "";
+    if (conIA() && p.texto.trim()) return organizame("mandar");
+    if (p.leido.dichos?.length > 1) return sinIA() + previa(contar.organizar(p.texto, con(), creado(), p.sigla ?? ""), "organizar");
+    const arriba = !p.texto.trim() ? caption(p.cambia ? PARA_CAMBIARLO : gemini.hayClave() ? CON_IA.empezar : PARA_EMPEZAR)
+      : sinIA() + (p.avisa && p.leido.falta ? falta(p.leido.falta) : "");
     // las que no preparas este curso no se ofrecen, pero si escribes su nombre se entiende igual
     const siglas = arriba + segmentos("asignatura", "Asignatura", contar.siglas(con(), p.sigla).map((s) => [s, s]), p.sigla);
     if (!p.sigla) return siglas;
@@ -124,13 +136,26 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
       + `<div id="tiempo">${tiempo(p, c)}</div>`;
   }
 
+  /** Por qué no lo ha leído la IA, si no ha podido. */
+  const sinIA = () => (vista.sinIA ? `<p class="falta">${escapar(vista.sinIA)}. Lo lee la app con sus reglas:</p>` : "");
+  /** Lo que contesta la IA a lo último que has escrito y, si ha tocado tus planes, el botón para dejarlos como estaban. */
+  const respuesta = () => (vista.dicho ? `<p class="respuesta">${simbolo("auto_awesome")}<span>${escapar(vista.dicho.respuesta)}</span></p>`
+    + (vista.dicho.cambia ? boton("deshacer", "undo", "Deshacer") : "") : "");
+  /** El cuadro para escribirle y lo que va debajo; mientras la IA lo piensa, lo que le has dicho. */
+  const escribele = (texto, invita, id, debajo) => (vista.pensando
+    ? `<p class="respuesta pensando">${simbolo("progress_activity")}<span>«${escapar(vista.pensando)}»</span></p>`
+    : `${cuadro(texto, invita, conIA() ? "send" : "done")}<div id="${id}">${debajo()}</div>`);
+  /** Sin clave, la invitación a ponerla. */
+  const invitaIA = () => (gemini.hayClave() ? "" : boton("ia", "auto_awesome", "Que me organice una IA, gratis"));
+
   const pregunta = (p) => `<div class="etiqueta"><span>Plan del Día</span></div><p class="pregunta">${p.cambia ? "¿Qué cambio?" : "¿Qué vas a estudiar?"}</p>`
-    + `${cuadro(p.texto, "Cuéntamelo a tu manera…")}<div id="campos">${campos(p)}</div><div class="pie-tarjeta">`
+    + `${respuesta()}${escribele(p.texto, "Cuéntamelo a tu manera…", "campos", () => campos(p))}<div class="pie-tarjeta">${invitaIA()}`
     + (contar.vivos(con()).length ? boton("cancelar", "close", "Cancelar") : boton("automatico", "shuffle", "Que lo elija la app"))
     + `${p.cambia ? boton("quitar", "delete", "Quitar este plan") : ""}</div>`;
 
   /** Lo que escribes, a los campos. De lo que cambia al leerlo, ya no vale lo que habías tocado; lo que no dices se queda. */
   function escribir(texto) {
+    vista.sinIA = "";
     const p = vista.pregunta, antes = p.leido.dichos?.[0] ?? {}, nombraba = p.leido.nombra ? antes.sigla : null;
     Object.assign(p, { texto, avisa: false, leido: contar.deQueHablas(texto, con(), p.sigla ?? "") });
     const ahora = p.leido.dichos?.[0] ?? {}, distinto = (...campos) => campos.some((x) => JSON.stringify(antes[x]) !== JSON.stringify(ahora[x]));
@@ -155,14 +180,62 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
 
   /** Bajo el cuadro de cambiar el plan: mientras no se entiende nada, los ejemplos; y si ya has acabado de escribir, lo que falta. */
   function cambio(acabado = false) {
-    const r = vista.cambio.trim() ? contar.organizar(vista.cambio, con(), creado()) : null;
-    return r && (r.planes || r.falta === "cual" || acabado) ? previa(r, "cambiarlo") : caption(CAMBIOS);
+    if (!vista.cambio.trim()) return caption(gemini.hayClave() ? CON_IA.cambios : CAMBIOS);
+    if (conIA()) return organizame("mandar");
+    const r = contar.organizar(vista.cambio, con(), creado());
+    return sinIA() + (r.planes || r.falta === "cual" || acabado ? previa(r, "cambiarlo") : caption(CAMBIOS));
+  }
+
+  // ---- Con la IA: se le manda, y hace lo que decida
+
+  /** Un ejercicio, hecho ese día (null, sin hacer): en todos los planes que lo tengan y en su lista, para que otro no lo repita. */
+  function apuntar(sigla, titulo, cuando) {
+    for (const e of datos.encargos.filter((x) => x.sigla === sigla && x.tareas.some((t) => t.titulo === titulo))) {
+      if (cuando) e.hechas[titulo] = cuando;
+      else delete e.hechas[titulo];
+      anotar?.({ avance: [e.id, titulo, cuando] });
+    }
+    const suyo = datos.temas?.[sigla]?.lista.flatMap((t) => t.ejercicios ?? []).find((x) => x.titulo === titulo);
+    if (!suyo) return;
+    suyo.hecho = Boolean(cuando);
+    anotar?.({ hecho: [sigla, titulo, cuando] });
+  }
+
+  async function mandar() {
+    const p = vista.pregunta, texto = (p ? p.texto : vista.cambio).trim(), sigla = p?.cambia?.sigla ?? (p && !p.leido.nombra ? p.sigla : null);
+    Object.assign(vista, { pensando: texto, dicho: null, sinIA: "" });
+    pintar();
+    try {
+      const examenes = Object.fromEntries(Object.keys(datos.temas).map((s) => [s, proximo(datos.eventos.filter((e) => e.sigla === s),
+        ["examen", "parcial"], hoy)?.inicio]).filter(([, inicio]) => inicio));
+      const { respuesta, planes, hechos, quitar } = await organizar(gemini.preguntar, texto,
+        { ahora: creado(), temas: datos.temas, sin: datos.sin, encargos: datos.encargos, examenes }, vista.charla, sigla ?? "");
+      const cambia = planes.length + hechos.length + quitar.length > 0;
+      if (cambia) {
+        anotar?.({ recordar: true });
+        for (const [s, titulo] of hechos) { // si toca hoy, es de hoy; si no, de antes
+          apuntar(s, titulo, mios().some((e) => e.sigla === s && deHoy(e).some((t) => t.titulo === titulo)) ? dia : mas(dia, -1));
+        }
+        datos.encargos = [...datos.encargos.filter((e) => !quitar.includes(e.id)), ...planes];
+        anotar?.({ encargos: planes, quitar });
+      }
+      Object.assign(vista, { dicho: { respuesta, cambia }, charla: [...vista.charla, [texto, respuesta]].slice(-CHARLA), cambio: "", proximos: 0,
+        pregunta: cambia ? null : p && nueva(p.cambia) });
+    } catch (error) { // sin conexión, sin cuota o ha contestado algo que no vale: lo escrito sigue en el cuadro
+      vista.sinIA = error instanceof gemini.Fallo ? error.message : "Gemini no ha contestado bien";
+    }
+    vista.pensando = "";
+    pintar();
+    $(".respuesta")?.scrollIntoView({ block: "center", behavior: "smooth" });
   }
 
   // ---- Tu plan
 
   const deHoy = (e) => (encargos.reparto(e, dia)[dia] ?? []).map((t) => ({ ...t, sigla: e.sigla, id: `${e.id}|${t.titulo}`,
     motivo: encargos.motivo(e, t), hecha: e.hechas[t.titulo] === dia }));
+
+  /** Las que tienen hora, en orden; las que no, delante. */
+  const porHora = (tareas) => [...tareas].sort((x, y) => (x.empieza ?? -1) - (y.empieza ?? -1));
 
   function proximos(lista) {
     const dias = new Map();
@@ -173,8 +246,9 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
     }
     const quedan = dias.size > vista.proximos ? boton("proximos", "expand_more", "Ver más días") : "";
     return `<div class="agenda">${[...dias].sort(([x], [y]) => (x < y ? -1 : 1)).slice(0, vista.proximos).map(([d, tareas]) => `<div class="dia"><div class="dia-cab">`
-      + `${mayuscula(corta(leer(d)))}<span>${cuando(diasEntre(hoy, leer(d)))} · ${horas(sumar(tareas))}</span></div>${tareas.map((t) =>
-        `<div class="toca"><span>${t.minutos} min</span><span>${lista.length > 1 ? `<b>${t.sigla}</b> · ` : ""}${escapar(t.titulo)}</span></div>`).join("")}</div>`).join("")}</div>${quedan}`;
+      + `${mayuscula(corta(leer(d)))}<span>${cuando(diasEntre(hoy, leer(d)))} · ${horas(sumar(tareas))}</span></div>${porHora(tareas).map((t) =>
+        `<div class="toca${t.empieza === undefined ? "" : " con-hora"}"><span>${encargos.cuando(t)}</span><span>${lista.length > 1 ? `<b>${t.sigla}</b> · ` : ""}`
+        + `${escapar(t.titulo)}</span></div>`).join("")}</div>`).join("")}</div>${quedan}`;
   }
 
   function dePlan(e) {
@@ -184,14 +258,14 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
   }
 
   function mio(ahora, despues) {
-    const tareas = ahora.map(deHoy), quedan = despues.length || ahora.some((e) => e.hasta > dia);
-    return cabeza(tareas.flat()) + ahora.map((e, i) => dePlan(e)
-      + (tareas[i].map((t) => filaTarea(t, vista.motivos.has(t.id), "encargada")).join("")
-        || `<div class="vacio">${e.minutos[dia] ? "Lo tienes todo hecho. ¡Bien!" : "Hoy toca descansar."}</div>`)).join("")
-      + (ahora.length ? "" : `<div class="vacio">Hoy no toca nada: tu plan empieza ${cuando(diasEntre(hoy, leer(despues[0].desde)))}.</div>`)
+    const tareas = ahora.flatMap(deHoy), quedan = despues.length || ahora.some((e) => e.hasta > dia);
+    return cabeza(tareas) + respuesta() + ahora.map(dePlan).join("")
+      + (porHora(tareas).map((t) => filaTarea(t, vista.motivos.has(t.id), "encargada")).join("") || `<div class="vacio">${!ahora.length
+        ? `Hoy no toca nada: tu plan empieza ${cuando(diasEntre(hoy, leer(despues[0].desde)))}.`
+        : ahora.some((e) => e.minutos[dia]) ? "Lo tienes todo hecho. ¡Bien!" : "Hoy toca descansar."}</div>`)
       + despues.map(dePlan).join("") + (vista.proximos ? proximos([...ahora, ...despues]) : "") + `<div class="pie-tarjeta">`
       + (!quedan ? "" : vista.proximos ? boton("menosdias", "expand_less", "Ver menos") : boton("proximos", "expand_more", "Los próximos días"))
-      + `${boton("otro", "add", "Añadir otra")}</div>${cuadro(vista.cambio, "¿Cambio algo?")}<div id="previa">${cambio()}</div>`;
+      + `${boton("otro", "add", "Añadir otra")}${invitaIA()}</div>${escribele(vista.cambio, "¿Cambio algo?", "previa", cambio)}`;
   }
 
   /** Guarda los planes nuevos en vez de los que sustituyen. */
@@ -199,7 +273,7 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
     const fuera = new Set([...contar.sobran(planes, con()), cambia].filter(Boolean).map((e) => e.id)), desde = planes.map((e) => e.desde).sort()[0];
     datos.encargos = [...datos.encargos.filter((e) => !fuera.has(e.id)), ...planes];
     anotar?.({ encargos: planes, quitar: [...fuera] });
-    Object.assign(vista, { pregunta: null, proximos: 0, cambio: "" });
+    Object.assign(vista, { pregunta: null, proximos: 0, cambio: "", dicho: null, sinIA: "" });
     avisar(desde > dia ? `Hecho. Empieza el ${corta(leer(desde))}` : planes.some((e) => e.hasta > dia) ? "Hecho. Cada día te diré lo que toca"
       : "Hecho. Esto es lo de hoy");
     pintar();
@@ -260,20 +334,20 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
     rehacer: () => avisar("El plan de la versión de prueba es fijo"),
     encargada: (valor) => {
       const e = mios().find((x) => valor.startsWith(`${x.id}|`)), titulo = valor.slice(e.id.length + 1);
-      const hecha = e.hechas[titulo] === dia ? null : dia;
-      if (hecha) e.hechas[titulo] = dia;
-      else delete e.hechas[titulo];
-      const suyo = datos.temas?.[e.sigla]?.lista.flatMap((t) => t.ejercicios ?? []).find((x) => x.titulo === titulo);
-      if (suyo) suyo.hecho = Boolean(hecha); // es de su lista: otro plan ya no lo repite
-      anotar?.({ avance: [e.id, titulo, hecha], ...(suyo ? { hecho: [e.sigla, titulo, hecha] } : {}) });
+      apuntar(e.sigla, titulo, e.hechas[titulo] === dia ? null : dia);
       pintar();
     },
     proximos: () => { vista.proximos = vista.proximos * 2 || DE_UNA_VEZ; pintar(); },
     menosdias: () => { vista.proximos = 0; pintar(); },
-    otro: () => { vista.pregunta = nueva(); pintar(); },
-    cancelar: () => { vista.pregunta = null; pintar(); },
+    otro: () => { Object.assign(vista, { pregunta: nueva(), dicho: null, sinIA: "" }); pintar(); },
+    cancelar: () => { Object.assign(vista, { pregunta: null, dicho: null, sinIA: "" }); pintar(); },
+    mandar,
+    deshacer: () => { avisar("Como estaba antes"); anotar?.({ deshacer: true }); },
     automatico: () => { vista.pregunta = null; datos.automatico = true; anotar?.({ automatico: dia }); pintar(); },
-    cambiar: (valor) => { vista.pregunta = nueva(con().encargos.find((e) => e.id === valor)); pintar(); },
+    cambiar: (valor) => {
+      Object.assign(vista, { pregunta: nueva(con().encargos.find((e) => e.id === valor)), dicho: null, sinIA: "" });
+      pintar();
+    },
     quitar: () => {
       const { id } = vista.pregunta.cambia;
       datos.encargos = datos.encargos.filter((e) => e.id !== id);
@@ -314,22 +388,24 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
     if (e.target.dataset.cambio !== "texto") return;
     crecer();
     if (vista.pregunta) return escribir(e.target.value);
+    vista.sinIA = "";
     vista.cambio = e.target.value;
     $("#previa").innerHTML = cambio();
   };
   /** Has acabado de escribir: si algo no se entiende, se dice. Un momento después, por si es que has tocado otra cosa. */
   function acabado(texto) {
     const p = vista.pregunta;
-    if (!texto.isConnected || document.activeElement === texto || !texto.value.trim()) return;
+    if (conIA() || !texto.isConnected || document.activeElement === texto || !texto.value.trim()) return;
     if (!(p ? p.leido : contar.organizar(vista.cambio, con(), creado())).falta) return;
     if (p) p.avisa = true;
     if (p) $("#campos").innerHTML = campos(p);
     else $("#previa").innerHTML = cambio(true);
   }
-  raiz.addEventListener("beforeinput", (e) => { // «OK» en el teclado: lo cierra, para ver lo que ha salido
+  raiz.addEventListener("beforeinput", (e) => { // «OK» en el teclado: lo cierra, para ver lo que ha salido; con la IA, se lo manda
     if (e.target.dataset.cambio !== "texto" || !["insertLineBreak", "insertParagraph"].includes(e.inputType)) return;
     e.preventDefault();
     e.target.blur();
+    if (conIA() && e.target.value.trim()) mandar();
   });
   raiz.onchange = (e) => {
     const campo = e.target.dataset.cambio, p = vista.pregunta;
@@ -341,5 +417,5 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
     $("#tiempo").innerHTML = tiempo(p, c);
   };
   pintar();
-  return { ocupado: () => Boolean(vista.pregunta?.texto || vista.cambio) };
+  return { ocupado: () => Boolean(vista.pregunta?.texto || vista.cambio || vista.pensando) };
 }
