@@ -9,7 +9,7 @@ import { corta, diasEntre, hora, iso, leer } from "./fechas.js";
 import * as horario from "./horario.js";
 import * as hoy from "./hoy.js";
 
-const VERSION = "0.3";
+const VERSION = "0.4";
 const MAS = { icono: "more_horiz", nombre: "Más" };
 const BARRA = [...PESTANAS.slice(0, 4), MAS];
 const EN_MAS = PESTANAS.slice(4);
@@ -36,7 +36,7 @@ const invitacion = () => aviso("science", "Estos datos son inventados, para ver 
   + `<div class="tarjeta-app invitacion">${boton("conectar", "link", "Conecta tus datos de verdad")}</div>`;
 
 /** Guarda en el iPhone lo que marcas y organizas en Hoy. */
-function anotar({ minutos, tarea, hecha, vistas, encargo, quitar, avance, automatico }) {
+function anotar({ minutos, tarea, hecha, vistas, encargo, quitar, avance, hecho, automatico }) {
   const mio = misDatos.mio(), hoyIso = iso(new Date());
   if (minutos) mio.minutos = minutos;
   if (vistas) mio.vistas = [...new Set([...mio.vistas, ...vistas])];
@@ -56,6 +56,10 @@ function anotar({ minutos, tarea, hecha, vistas, encargo, quitar, avance, automa
     if (!suyo) mio.avance[id] = { ...mio.avance[id], [titulo]: dia };
     else if (dia) suyo.hechas[titulo] = dia;
     else delete suyo.hechas[titulo];
+  }
+  if (hecho) {
+    const [sigla, titulo, dia] = hecho;
+    mio.hechos[sigla] = { ...mio.hechos[sigla], [titulo]: dia };
   }
   misDatos.guardarMio(mio);
 }

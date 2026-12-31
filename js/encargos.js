@@ -3,7 +3,7 @@
 // solo hay aquí: entender lo que escribes o dictas, sin IA y sin mandarlo a ningún sitio.
 import { corta, diaSemana, diasEntre, iso, leer, masDias } from "./fechas.js";
 
-const MIN_TEMA = 20, MAX_TAREA = 60, JUSTO = 1.4;
+const MIN_TEMA = 20, MAX_TAREA = 60, JUSTO = 1.4, APURAR = 1.15, OTRA_VUELTA = 0.7;
 
 const a5 = (minutos) => Math.floor((minutos + 2.5) / 5) * 5;
 const sumar = (lista) => lista.reduce((n, x) => n + x, 0);
@@ -23,8 +23,22 @@ const cierre = (total, final) => [total >= 90 ? Math.max(15, Math.min(60, a5(tot
 /** Los temas que hay que estudiar, con lo que cuentan: su peso y lo que te falta por dominar. */
 const conCarga = (temas) => temas.filter((t) => t.peso > 0 && t.dominio < 3).map((t) => [t, t.peso * (3 - t.dominio)]);
 
-/** El último de esos temas al que da tiempo a llegar bien: con teoría y ejercicios de todos los de antes. */
+/** De los temas con lista propia, [nº de tema, ejercicio] de lo que falta por hacer. Si ya está todo, otra vuelta entera. */
+function porHacer(temas) {
+  const todos = temas.flatMap((t, n) => t.ejercicios.map((x) => [n, x])), faltan = todos.filter(([, x]) => !x.hecho);
+  return faltan.length ? faltan : todos;
+}
+
+/** El último de esos temas al que da tiempo a llegar bien: con teoría y ejercicios de todos los de antes o, si tienen su
+    lista, con lo imprescindible y lo que conviene. */
 export function hastaDonde(temas, total) {
+  if (temas[0].ejercicios) {
+    for (let n = temas.length; n > 1; n--) {
+      const hace_falta = sumar(porHacer(temas.slice(0, n)).filter(([, x]) => x.prioridad <= 2).map(([, x]) => x.minutos));
+      if (hace_falta <= (total - sumar(cierre(total, n === temas.length))) * APURAR) return temas[n - 1].codigo;
+    }
+    return temas[0].codigo;
+  }
   for (let n = temas.length; n > 1; n--) {
     const cargas = conCarga(temas.slice(0, n)).map((x) => x[1]), estudio = total - sumar(cierre(total, n === temas.length));
     if (!cargas.length || estudio * Math.min(...cargas) / sumar(cargas) >= 2 * MIN_TEMA) return temas[n - 1].codigo;
@@ -32,9 +46,50 @@ export function hastaDonde(temas, total) {
   return temas[0].codigo;
 }
 
-/** Las tareas para esos temas en `total` minutos, en orden, y los códigos de los que no caben. */
+/** Los ejercicios de la lista que caben en ese tiempo y cuántos se quedan fuera. Primero entra lo imprescindible de todos
+    los temas (uno de cada, y vuelta a empezar), luego lo que conviene y luego el resto. Salen tema a tema, y al final lo
+    que solo es por si sobra tiempo: si te retrasas, es lo que se queda sin hacer. Si cabe todo y aún queda hueco, otra
+    vuelta a lo imprescindible. */
+function deSuLista(temas, estudio) {
+  const posibles = porHacer(temas), vueltas = {}, dentro = new Set();
+  const turnos = posibles.map(([n, x], i) => [x.prioridad, vueltas[`${n} ${x.prioridad}`] = (vueltas[`${n} ${x.prioridad}`] ?? 0) + 1, i]);
+  let usado = 0;
+  for (const [, , i] of turnos.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2])) {
+    const { minutos } = posibles[i][1];
+    if (dentro.size && usado + minutos > estudio * APURAR) continue;
+    dentro.add(i);
+    usado += minutos;
+  }
+  const elegidos = posibles.filter((_, i) => dentro.has(i)).sort((a, b) => (a[1].prioridad === 3) - (b[1].prioridad === 3));
+  const lista = elegidos.map(([n, x]) => ({ tema: temas[n].codigo, tipo: x.tipo, titulo: x.titulo, minutos: x.minutos,
+    peso: temas[n].peso, motivo: x.motivo }));
+  if (dentro.size === posibles.length) {
+    for (const [t, x] of temas.flatMap((t) => t.ejercicios.map((x) => [t, x]))) {
+      const minutos = Math.max(10, a5(x.minutos * OTRA_VUELTA));
+      if (x.prioridad !== 1 || usado + minutos > estudio) continue;
+      usado += minutos;
+      lista.push({ tema: t.codigo, tipo: x.tipo, titulo: `Otra vuelta: ${x.titulo}`, minutos, peso: t.peso,
+        motivo: "Te sobra tiempo: lo imprescindible, dos veces" });
+    }
+  }
+  return [lista, posibles.length - dentro.size];
+}
+
+/** Las tareas para esos temas en `total` minutos, en orden, los códigos de los temas que no caben y, si salen de su lista,
+    cuántos ejercicios no caben. */
 function tareas(sigla, temas, total, problemas, final) {
-  const [repaso, simulacro] = cierre(total, final), estudio = total - repaso - simulacro, fuera = [];
+  const [repaso, simulacro] = cierre(total, final), estudio = total - repaso - simulacro;
+  const [lista, no_caben] = temas[0].ejercicios ? deSuLista(temas, estudio) : porPeso(temas, estudio, problemas);
+  if (repaso && lista.length) lista.push(...enTareas(null, "repaso", `Repasa lo que peor llevas de ${sigla}`, repaso));
+  if (simulacro && lista.length) {
+    lista.push(...enTareas(null, "simulacro", `Simulacro de examen de ${sigla}, con reloj`, simulacro));
+  }
+  return temas[0].ejercicios ? [lista, [], no_caben] : [lista, no_caben, 0];
+}
+
+/** Teoría y ejercicios de cada tema, con más tiempo para los que más cuentan, y los códigos de los que no caben. */
+function porPeso(temas, estudio, problemas) {
+  const fuera = [];
   let carga = conCarga(temas);
   while (carga.length > 1) {
     const menor = menorDe(carga.slice(1)); // el primero no se quita: es por el que vas
@@ -55,21 +110,26 @@ function tareas(sigla, temas, total, problemas, final) {
         ...enTareas(t, "problemas", `Ejercicios tipo examen de ${nombre}`, minutos - teoria));
     }
   }
-  if (repaso && lista.length) lista.push(...enTareas(null, "repaso", `Repasa lo que peor llevas de ${sigla}`, repaso));
-  if (simulacro && lista.length) {
-    lista.push(...enTareas(null, "simulacro", `Simulacro de examen de ${sigla}, con reloj`, simulacro));
-  }
   const codigos = temas.map((t) => t.codigo);
   return [lista, fuera.sort((x, y) => codigos.indexOf(x) - codigos.indexOf(y))];
 }
 
-/** Un plan nuevo, del tema `de` al tema `a`. `minutos`: {día: minutos}, de hoy al último (0, descanso). */
-export function crear(sigla, de, a, minutos, temas, problemas, creado) {
+/** Lo que se quiere hacer en un plan, si en la lista hay de las dos cosas. */
+export const QUE = [["todo", "Todo"], ["teoria", "Preguntas"], ["problemas", "Problemas"]];
+export const mezcla = (temas) => new Set(temas.flatMap((t) => (t.ejercicios ?? []).map((x) => x.tipo === "preguntas"))).size === 2;
+
+/** Los temas con solo sus preguntas de teoría o solo sus problemas («todo», como están). */
+export const solo = (temas, que) => (que === "todo" || !mezcla(temas) ? temas : temas.map((t) => ({ ...t,
+  ejercicios: t.ejercicios.filter((x) => (x.tipo === "preguntas") === (que === "teoria")) })).filter((t) => t.ejercicios.length));
+
+/** Un plan nuevo, del tema `de` al tema `a`. `minutos`: {día: minutos}, de hoy al último (0, descanso); `temas`, ya con solo
+    lo que se quiera hacer (`que`). */
+export function crear(sigla, de, a, minutos, temas, problemas, creado, que = "todo") {
   const codigos = temas.map((t) => t.codigo), dias = Object.keys(minutos).sort();
-  const [lista, fuera] = tareas(sigla, temas.slice(codigos.indexOf(de), codigos.indexOf(a) + 1),
+  const [lista, fuera, sobran] = tareas(sigla, temas.slice(codigos.indexOf(de), codigos.indexOf(a) + 1),
     sumar(Object.values(minutos)), problemas, a === codigos.at(-1));
   return { id: `${creado} ${sigla}`, sigla, de, a, desde: dias[0], hasta: dias.at(-1),
-    minutos: Object.fromEntries(dias.map((d) => [d, minutos[d]])), tareas: lista, fuera, hechas: {} };
+    minutos: Object.fromEntries(dias.map((d) => [d, minutos[d]])), tareas: lista, fuera, sobran, que, hechas: {} };
 }
 
 const pendientes = (encargo, dia) => encargo.tareas.filter((t) => (encargo.hechas[t.titulo] ?? dia) >= dia);
@@ -110,11 +170,13 @@ export function aviso(encargo, dia) {
   if (tiempo && sumar(pendientes(encargo, dia).map((t) => t.minutos)) > tiempo * JUSTO) {
     return "Vas justo: lo que queda no cabe en el tiempo que tienes. Añade horas o alarga la fecha.";
   }
-  return encargo.fuera.length ? `Con este tiempo no cabe todo: fuera ${encargo.fuera.join(", ")}, lo que menos pesa.` : "";
+  if (encargo.fuera.length) return `Con este tiempo no cabe todo: fuera ${encargo.fuera.join(", ")}, lo que menos pesa.`;
+  const n = encargo.sobran;
+  return n ? `Con este tiempo no cabe todo: ${n > 1 ? `quedan ${n} ejercicios` : "queda 1 ejercicio"} para otro plan.` : "";
 }
 
-export const motivo = (encargo, tarea) =>
-  (tarea.peso ? `Peso ${Math.round(tarea.peso)} % en el examen` : `Para cerrar tu plan de ${encargo.sigla}`);
+export const motivo = (encargo, tarea) => tarea.motivo
+  || (tarea.peso ? `Peso ${Math.round(tarea.peso)} % en el examen` : `Para cerrar tu plan de ${encargo.sigla}`);
 
 /** «AyC · hasta el sáb 2 ene · día 1 de 3» */
 export function titulo(encargo, dia) {
@@ -170,8 +232,17 @@ function diaDe(trozo, hoy) {
   return null;
 }
 
+/** El tema que nombras con sus palabras: «voy por destilación», «hasta los reactores». Valen las palabras largas que solo
+    salen en el nombre de un tema, y basta con que empiecen igual. */
+function porSuNombre(palabra, lista, asignatura) {
+  const de = lista.map((x) => plano(x.nombre).match(/[a-z]{6,}/g) ?? []);
+  const suyas = de.findIndex((palabras, i) => palabras.some((p) => p.slice(0, 7) === palabra.slice(0, 7) && !asignatura.test(p)
+    && !de.some((otras, k) => k !== i && otras.some((o) => o.slice(0, 7) === p.slice(0, 7)))));
+  return palabra.length >= 6 ? lista[suyas]?.codigo : undefined;
+}
+
 /** De «automática hasta el 2 de enero, 3 horas al día, voy por el tema 2» saca lo que se entienda:
-    {sigla, de, a, hasta, minutos, dias}. `temas`: {sigla: {lista}}; `examen(sigla)`: el día de su examen, si lo hay. */
+    {sigla, que, de, a, hasta, minutos, dias}. `temas`: {sigla: {lista}}; `examen(sigla)`: el día de su examen, si lo hay. */
 export function entender(texto, hoy, temas, examen = () => null) {
   const t = plano(texto), salida = { dias: {} };
   const donde = Object.keys(temas).map((s) => [s, /\bTE\b/.test(texto) && s === "TE" ? texto.search(/\bTE\b/) : t.search(ASIGNATURA[s] ?? /$^/)])
@@ -183,6 +254,15 @@ export function entender(texto, hoy, temas, examen = () => null) {
   const de = new RegExp(`\\b${pieza} ?-? ?(\\d{1,2})\\b(?: ?(?:al?|-|y) ?(?:el )?(?:${pieza} ?)?(\\d{1,2})\\b(?! ?(?:h|min|dias?|de ))|.*?hasta el ${pieza} ?(\\d{1,2})\\b)?`).exec(t);
   if (de && codigo(de[1])) salida.de = codigo(de[1]);
   if (de && codigo(de[2] ?? de[3])) salida.a = codigo(de[2] ?? de[3]);
+  for (const [campo, antes] of [["de", "por|desde|solo|con"], ["a", "hasta"]]) {
+    for (const m of t.matchAll(new RegExp(`\\b(?:${antes}) (?:(?:el|la|los|las|de) )*([a-z]{6,})`, "g"))) {
+      const suyo = porSuNombre(m[1], lista, ASIGNATURA[salida.sigla] ?? /$^/);
+      if (suyo) salida[campo] ??= suyo;
+    }
+  }
+
+  if (/\bsin (?:la )?teoria\b|\bsolo (?:los |con |de |hacer )*(?:problemas|ejercicios)\b/.test(t)) salida.que = "problemas";
+  else if (/\bsin problemas\b|\bsolo (?:el |la |las |los |con |de )*(?:teoria|test|preguntas|banco)\b/.test(t)) salida.que = "teoria";
 
   const fin = /\bhasta (.*)/.exec(t.replace(new RegExp(`hasta el ${pieza} ?\\d{1,2}`), ""))?.[1].split(/[,;.]| y /)[0];
   const dura = /(de aqui a|dentro de)? ?(\d{1,2}) (dias|semanas?)\b/.exec(t);

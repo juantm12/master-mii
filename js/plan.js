@@ -37,9 +37,9 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
 
   // ---- La pregunta
 
-  const nueva = (cambios = {}) => ({ texto: "", sigla: null, de: null, a: null, hasta: iso(masDias(hoy, 2)), minutos: 120,
+  const nueva = (cambios = {}) => ({ texto: "", sigla: null, que: "todo", de: null, a: null, hasta: iso(masDias(hoy, 2)), minutos: 120,
     dias: {}, verDias: false, ...cambios });
-  const temasDe = (p) => datos.temas[p.sigla].lista;
+  const temasDe = (p) => encargos.solo(datos.temas[p.sigla].lista, p.que);
   const deTema = (p) => (temasDe(p).some((t) => t.codigo === p.de) ? p.de : temasDe(p)[0].codigo);
   const desdeTema = (p) => temasDe(p).slice(temasDe(p).findIndex((t) => t.codigo === deTema(p)));
 
@@ -85,7 +85,10 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
     if (!p.sigla) return siglas;
     const fecha = examen(p.sigla), atajos = [[dia, "Solo hoy"], [iso(masDias(hoy, 2)), "3 días"], [iso(masDias(hoy, 6)), "1 semana"]];
     if (fecha && diasEntre(hoy, fecha) > 0) atajos.push([iso(masDias(fecha, -1)), "Hasta el examen"]);
-    return `${siglas}<label class="campo"><span>Voy por</span><select data-cambio="de">${opciones(temasDe(p), deTema(p))}</select></label>`
+    const { nota, lista } = datos.temas[p.sigla];
+    return `${siglas}${nota ? `<p class="caption">${escapar(nota)}</p>` : ""}`
+      + (encargos.mezcla(lista) ? segmentos("que", "Qué quieres hacer", encargos.QUE, p.que) : "")
+      + `<label class="campo"><span>Voy por</span><select data-cambio="de">${opciones(temasDe(p), deTema(p))}</select></label>`
       + `<label class="campo"><span>Hasta el día</span><input type="date" data-cambio="hasta" value="${p.hasta}" min="${dia}" `
       + `max="${iso(masDias(hoy, DIAS_SEGUIDOS))}"></label>${segmentos("fecha", "Hasta cuándo", atajos, p.hasta)}`
       + `<div id="tiempo">${tiempo(p)}</div>`;
@@ -101,8 +104,8 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
   function contar(texto) {
     const p = vista.pregunta, e = encargos.entender(texto, hoy, datos.temas, examen);
     p.texto = texto;
-    if (e.sigla && e.sigla !== p.sigla) Object.assign(p, { sigla: e.sigla, de: null, a: null });
-    for (const campo of ["de", "a", "hasta", "minutos"]) if (e[campo]) p[campo] = e[campo];
+    if (e.sigla && e.sigla !== p.sigla) Object.assign(p, { sigla: e.sigla, que: "todo", de: null, a: null });
+    for (const campo of ["que", "de", "a", "hasta", "minutos"]) if (e[campo]) p[campo] = e[campo];
     if (Object.keys(e.dias).length) Object.assign(p, { dias: e.dias, verDias: true });
     $("#campos").innerHTML = campos(p);
   }
@@ -177,7 +180,9 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
       const e = mios().find((x) => valor.startsWith(`${x.id}|`)), titulo = valor.slice(e.id.length + 1);
       const hecha = e.hechas[titulo] === dia ? null : dia;
       if (hecha) e.hechas[titulo] = dia; else delete e.hechas[titulo];
-      anotar?.({ avance: [e.id, titulo, hecha] });
+      const suyo = datos.temas?.[e.sigla]?.lista.flatMap((t) => t.ejercicios ?? []).find((x) => x.titulo === titulo);
+      if (suyo) suyo.hecho = Boolean(hecha); // de su lista: que otro plan no lo repita
+      anotar?.({ avance: [e.id, titulo, hecha], ...(suyo ? { hecho: [e.sigla, titulo, hecha] } : {}) });
       pintar();
     },
     proximos: () => { vista.proximos = !vista.proximos; pintar(); },
@@ -188,11 +193,15 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
       const e = mios().find((x) => x.id === valor);
       const sigue = e.tareas.find((t) => t.tema && !e.hechas[t.titulo])?.tema ?? e.a;
       const dias = Object.fromEntries(Object.entries(e.minutos).filter(([d]) => d >= dia));
-      vista.pregunta = nueva({ sigla: e.sigla, de: sigue, a: e.a, hasta: e.hasta, dias, minutos: Object.values(dias).find((m) => m) ?? 120, cambia: e.id });
+      vista.pregunta = nueva({ sigla: e.sigla, que: e.que ?? "todo", de: sigue, a: e.a, hasta: e.hasta, dias, minutos: Object.values(dias).find((m) => m) ?? 120, cambia: e.id });
       pintar();
     },
     asignatura: (valor) => {
-      Object.assign(vista.pregunta, { sigla: valor, de: null, a: null });
+      Object.assign(vista.pregunta, { sigla: valor, que: "todo", de: null, a: null });
+      $("#campos").innerHTML = campos(vista.pregunta);
+    },
+    que: (valor) => {
+      Object.assign(vista.pregunta, { que: valor, a: null });
       $("#campos").innerHTML = campos(vista.pregunta);
     },
     fecha: (valor) => { vista.pregunta.hasta = valor; $("#campos").innerHTML = campos(vista.pregunta); },
@@ -200,9 +209,9 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
     mas: (valor) => mover(valor, PASO),
     menos: (valor) => mover(valor, -PASO),
     organizar: () => {
-      const p = vista.pregunta, ahora = new Date(), { lista, problemas } = datos.temas[p.sigla];
+      const p = vista.pregunta, ahora = new Date(), { problemas } = datos.temas[p.sigla];
       const creado = `${iso(ahora)}T${ahora.toTimeString().slice(0, 8)}`;
-      const nuevo = encargos.crear(p.sigla, deTema(p), aTema(p), minutosDe(p), lista, problemas, creado);
+      const nuevo = encargos.crear(p.sigla, deTema(p), aTema(p), minutosDe(p), temasDe(p), problemas, creado, p.que);
       const fuera = [...encargos.sustituidos(datos.encargos, nuevo).map((e) => e.id), ...(p.cambia ? [p.cambia] : [])];
       datos.encargos = [...datos.encargos.filter((e) => !fuera.includes(e.id)), nuevo];
       anotar?.({ encargo: nuevo, quitar: fuera });

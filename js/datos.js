@@ -19,9 +19,10 @@ const guardar = (caja, valor) => localStorage.setItem(caja, JSON.stringify(valor
 export const hayClave = () => localStorage.getItem(CLAVE) !== null;
 export const copia = () => abrir(COPIA, null);
 /** Lo que marcas en el iPhone (tareas hechas, novedades vistas, tu horario, tus planes): de momento, solo se queda aquí.
-    De los planes que vienen del PC: lo que has hecho aquí (`avance`) y los que has quitado o cambiado (`quitados`). */
+    De los planes que vienen del PC: lo que has hecho aquí (`avance`) y los que has quitado o cambiado (`quitados`).
+    `hechos`: {sigla: {ejercicio: día}}, lo que ya has hecho de tu lista, para que otro plan no lo repita. */
 export const mio = () => ({ hechas: {}, vistas: [], minutos: null, escenario: null, encargos: [], avance: {}, quitados: [],
-  automatico: null, ...abrir(MIO, {}) });
+  hechos: {}, automatico: null, ...abrir(MIO, {}) });
 export const guardarMio = (cambios) => guardar(MIO, { ...mio(), ...cambios });
 
 export function olvidar() {
@@ -42,6 +43,10 @@ async function pedir(rama, archivo, clave) {
   try { return await r.json(); } catch { throw new Fallo("Los datos han llegado a medias"); }
 }
 
+/** Un PC sin poner al día no manda los temas, o los manda sin las listas de ejercicios: valen los de la última vez. */
+const atrasados = (temas, antes) => Boolean(antes) && (!temas || (Object.values(antes).some((t) => t.nota)
+  && !Object.values(temas).some((t) => "nota" in t)));
+
 /** Trae lo último y lo guarda. Con `nueva`, prueba esa clave y solo se la queda si funciona. */
 export async function traer(nueva = null) {
   const clave = nueva === null ? localStorage.getItem(CLAVE) : nueva.trim();
@@ -50,7 +55,7 @@ export async function traer(nueva = null) {
     pedir("movil", "novedades.json", clave).catch(() => null)]); // sin la nube también vale: queda lo del PC
   if (!pc) throw new Fallo("La clave no llega a tus datos: revisa que hayas elegido «asistente-master» y «Contents»");
   const antes = copia();
-  if (!pc.temas && antes?.pc.temas) Object.assign(pc, { temas: antes.pc.temas, sin: antes.pc.sin }); // un PC sin poner al día no los manda
+  if (antes && atrasados(pc.temas, antes.pc.temas)) Object.assign(pc, { temas: antes.pc.temas, sin: antes.pc.sin });
   const nueva_copia = { pc, nube: nube ?? antes?.nube ?? null, traido: new Date().toISOString(),
     acumuladas: acumular(antes?.acumuladas ?? [], nube) };
   const cambia = antes?.pc.generado !== pc.generado || antes?.nube?.generado !== nueva_copia.nube?.generado;
@@ -113,6 +118,11 @@ function juntarEncargos(pc, { encargos = [], avance = {}, quitados = [] }) {
   return [...delPc, ...encargos.map((e) => ({ ...e, hechas: { ...e.hechas } }))];
 }
 
+/** Los temas de cada asignatura. En los que llevan su lista, con lo que ya has hecho, aquí o en el PC. */
+const conLoHecho = (temas, hechos = {}) => temas && Object.fromEntries(Object.entries(temas).map(([sigla, t]) => [sigla, { ...t,
+  lista: t.lista.map((tema) => (tema.ejercicios ? { ...tema, ejercicios: tema.ejercicios.map((x) =>
+    ({ ...x, hecho: x.titulo in (hechos[sigla] ?? {}) ? Boolean(hechos[sigla][x.titulo]) : x.hecho })) } : tema)) }]));
+
 export function resolver({ pc, nube, acumuladas }, marcas, ahora) {
   const hoy = iso(ahora);
   const modos = (marcas.escenario ?? pc.horario.escenario).modos;
@@ -132,7 +142,7 @@ export function resolver({ pc, nube, acumuladas }, marcas, ahora) {
       [m, tareas.filter((t) => !yaNo.has(`${t.sigla}|${t.titulo}`)).map((t) => ({ ...t, id: `${t.sigla}|${t.titulo}`, hecha: hechas.has(`${t.sigla}|${t.titulo}`) }))])),
     novedades: [...acumuladas.filter((n) => !delPc.has(n.id)), ...pc.novedades].filter((n) => !fuera.has(n.id))
       .sort((a, b) => prioridad(a) - prioridad(b)),
-    temas: pc.temas ?? null,
+    temas: conLoHecho(pc.temas ?? null, marcas.hechos),
     sin: pc.sin ?? [],
     encargos: juntarEncargos(pc, marcas),
     automatico: marcas.automatico === hoy,
