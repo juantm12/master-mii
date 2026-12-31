@@ -2,8 +2,8 @@
 // que se pega una vez. La clave y la última copia se guardan solo en este iPhone; esta página pública no lleva nada.
 //   datos-iphone/datos.json   lo del PC: calendario, horario, plan y novedades (movil/exportar.py)
 //   movil/novedades.json      lo del escaneo de cada mañana en la nube, si está
-import { GRUPOS } from "../generado/escritorio.js";
-import { diasEntre, iso, leer } from "./fechas.js";
+import { DIAS_PLAZOS, GRUPOS } from "../generado/escritorio.js";
+import { diasEntre, iso, leer, masDias } from "./fechas.js";
 
 const REPOSITORIO = "https://api.github.com/repos/juantm12/asistente-master/contents/";
 const CLAVE = "mii.clave", COPIA = "mii.copia", MIO = "mii.mio";
@@ -78,17 +78,20 @@ export function asistencia(horario, modos) {
   };
 }
 
-/** Las entregas que ve la nube mandan sobre las del PC (que puede llevar días sin entrar en el Campus). */
+/** Si el último que entró bien en el Campus fue el escaneo de la nube y no el del PC. */
+export const mandaLaNube = (pc, nube) => nube?.fuentes?.campus?.estado === "ok"
+  && !(pc.diario?.campus === "ok" && Date.parse(pc.diario.fecha) > Date.parse(nube.generado));
+
+/** Las entregas del Campus, según el último que entró en él. El Campus solo cuenta las pendientes: si la nube ya no ve una
+    de los próximos DIAS_PLAZOS días (los que mira) es que está entregada o la han quitado, como hace el PC al escanear. */
 export function juntarPlazos(eventos, nube) {
-  const juntos = [...eventos];
-  for (const n of nube?.proximas_entregas ?? []) {
-    if (n.tipo !== "entrega") continue; // los exámenes salen del calendario del PC
-    const nuevo = { sigla: n.sigla, tipo: n.tipo, titulo: n.titulo, inicio: n.inicio.slice(0, 16), choque: false, url: n.url };
-    const i = juntos.findIndex((e) => e.tipo === "entrega" && (n.url ? e.url === n.url
-      : e.sigla === n.sigla && e.titulo === n.titulo));
-    if (i < 0) juntos.push(nuevo); else juntos[i] = nuevo;
-  }
-  return juntos.sort((a, b) => (a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : 0));
+  const dia = leer(nube.generado), [desde, hasta] = [iso(dia), iso(masDias(dia, DIAS_PLAZOS + 1))];
+  const deLaNube = nube.proximas_entregas.filter((n) => n.tipo === "entrega") // los exámenes, del calendario del PC
+    .map((n) => ({ sigla: n.sigla, tipo: n.tipo, titulo: n.titulo, inicio: n.inicio.slice(0, 16), choque: false, url: n.url }));
+  const urls = new Set(deLaNube.map((n) => n.url));
+  const sobra = (e) => e.tipo === "entrega" && e.url && (urls.has(e.url) || (e.inicio >= desde && e.inicio < hasta));
+  return [...eventos.filter((e) => !sobra(e)), ...deLaNube]
+    .sort((a, b) => (a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : 0));
 }
 
 const PRIORIDAD = [GRUPOS.Avisos, GRUPOS.Correo, GRUPOS.Tareas]; // como en Hoy: después, el material
@@ -96,7 +99,7 @@ const prioridad = (n) => { const i = PRIORIDAD.findIndex((g) => g.includes(n.tip
 
 /** El más reciente de los dos escaneos, para «Último escaneo automático». */
 function ultimoEscaneo(pc, nube) {
-  if (!nube || (pc.diario && Date.parse(pc.diario.fecha) > Date.parse(nube.generado) && pc.diario.campus === "ok")) return pc.diario;
+  if (!mandaLaNube(pc, nube)) return pc.diario;
   return { fecha: nube.generado, campus: nube.fuentes?.campus?.estado, wuolah: nube.fuentes?.wuolah?.estado };
 }
 
@@ -107,12 +110,16 @@ export function resolver({ pc, nube, acumuladas }, marcas, ahora) {
   const fuera = new Set([...pc.vistas, ...marcas.vistas]), delPc = new Set(pc.novedades.map((n) => n.id));
   const hechas = new Set(marcas.hechas[hoy] ?? []);
   const minutos = marcas.minutos ?? pc.minutos;
+  const eventos = mandaLaNube(pc, nube) ? juntarPlazos(pc.eventos, nube) : pc.eventos;
+  // el plan lo calculó el PC: fuera las entregas que ya no están pendientes
+  const entregas = (lista) => lista.filter((e) => e.tipo === "entrega").map((e) => `${e.sigla}|Entrega: ${e.titulo}`);
+  const quedan = new Set(entregas(eventos)), yaNo = new Set(entregas(pc.eventos).filter((e) => !quedan.has(e)));
   return {
     diario: ultimoEscaneo(pc, nube),
-    eventos: juntarPlazos(pc.eventos, nube).map((e) => ({ ...e, asiste: asiste(e) })),
+    eventos: eventos.map((e) => ({ ...e, asiste: asiste(e) })),
     minutos,
     planes: Object.fromEntries(Object.entries(pc.planes[hoy] ?? {}).map(([m, tareas]) =>
-      [m, tareas.map((t) => ({ ...t, id: `${t.sigla}|${t.titulo}`, hecha: hechas.has(`${t.sigla}|${t.titulo}`) }))])),
+      [m, tareas.filter((t) => !yaNo.has(`${t.sigla}|${t.titulo}`)).map((t) => ({ ...t, id: `${t.sigla}|${t.titulo}`, hecha: hechas.has(`${t.sigla}|${t.titulo}`) }))])),
     novedades: [...acumuladas.filter((n) => !delPc.has(n.id)), ...pc.novedades].filter((n) => !fuera.has(n.id))
       .sort((a, b) => prioridad(a) - prioridad(b)),
     cambios: pc.cambios,
