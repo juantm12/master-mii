@@ -18,8 +18,10 @@ const guardar = (caja, valor) => localStorage.setItem(caja, JSON.stringify(valor
 
 export const hayClave = () => localStorage.getItem(CLAVE) !== null;
 export const copia = () => abrir(COPIA, null);
-/** Lo que marcas en el iPhone (tareas hechas, novedades vistas, tu horario): de momento, solo se queda aquí. */
-export const mio = () => ({ hechas: {}, vistas: [], minutos: null, escenario: null, ...abrir(MIO, {}) });
+/** Lo que marcas en el iPhone (tareas hechas, novedades vistas, tu horario, tus planes): de momento, solo se queda aquí.
+    De los planes que vienen del PC: lo que has hecho aquí (`avance`) y los que has quitado o cambiado (`quitados`). */
+export const mio = () => ({ hechas: {}, vistas: [], minutos: null, escenario: null, encargos: [], avance: {}, quitados: [],
+  automatico: null, ...abrir(MIO, {}) });
 export const guardarMio = (cambios) => guardar(MIO, { ...mio(), ...cambios });
 
 export function olvidar() {
@@ -48,6 +50,7 @@ export async function traer(nueva = null) {
     pedir("movil", "novedades.json", clave).catch(() => null)]); // sin la nube también vale: queda lo del PC
   if (!pc) throw new Fallo("La clave no llega a tus datos: revisa que hayas elegido «asistente-master» y «Contents»");
   const antes = copia();
+  if (!pc.temas && antes?.pc.temas) Object.assign(pc, { temas: antes.pc.temas, sin: antes.pc.sin }); // un PC sin poner al día no los manda
   const nueva_copia = { pc, nube: nube ?? antes?.nube ?? null, traido: new Date().toISOString(),
     acumuladas: acumular(antes?.acumuladas ?? [], nube) };
   const cambia = antes?.pc.generado !== pc.generado || antes?.nube?.generado !== nueva_copia.nube?.generado;
@@ -103,6 +106,13 @@ function ultimoEscaneo(pc, nube) {
   return { fecha: nube.generado, campus: nube.fuentes?.campus?.estado, wuolah: nube.fuentes?.wuolah?.estado };
 }
 
+/** Tus planes: los del PC, con lo que has hecho aquí, y los que has montado en el iPhone. */
+function juntarEncargos(pc, { encargos = [], avance = {}, quitados = [] }) {
+  const delPc = (pc.encargos ?? []).filter((e) => !quitados.includes(e.id)).map((e) => ({ ...e,
+    hechas: Object.fromEntries(Object.entries({ ...e.hechas, ...avance[e.id] }).filter(([, dia]) => dia)) }));
+  return [...delPc, ...encargos.map((e) => ({ ...e, hechas: { ...e.hechas } }))];
+}
+
 export function resolver({ pc, nube, acumuladas }, marcas, ahora) {
   const hoy = iso(ahora);
   const modos = (marcas.escenario ?? pc.horario.escenario).modos;
@@ -122,6 +132,10 @@ export function resolver({ pc, nube, acumuladas }, marcas, ahora) {
       [m, tareas.filter((t) => !yaNo.has(`${t.sigla}|${t.titulo}`)).map((t) => ({ ...t, id: `${t.sigla}|${t.titulo}`, hecha: hechas.has(`${t.sigla}|${t.titulo}`) }))])),
     novedades: [...acumuladas.filter((n) => !delPc.has(n.id)), ...pc.novedades].filter((n) => !fuera.has(n.id))
       .sort((a, b) => prioridad(a) - prioridad(b)),
+    temas: pc.temas ?? null,
+    sin: pc.sin ?? [],
+    encargos: juntarEncargos(pc, marcas),
+    automatico: marcas.automatico === hoy,
     cambios: pc.cambios,
     viejo: diasEntre(leer(pc.generado), ahora),
   };

@@ -9,7 +9,7 @@ import { corta, diasEntre, hora, iso, leer } from "./fechas.js";
 import * as horario from "./horario.js";
 import * as hoy from "./hoy.js";
 
-const VERSION = "0.2";
+const VERSION = "0.3";
 const MAS = { icono: "more_horiz", nombre: "Más" };
 const BARRA = [...PESTANAS.slice(0, 4), MAS];
 const EN_MAS = PESTANAS.slice(4);
@@ -35,8 +35,8 @@ function avisar(texto) {
 const invitacion = () => aviso("science", "Estos datos son inventados, para ver el aspecto.")
   + `<div class="tarjeta-app invitacion">${boton("conectar", "link", "Conecta tus datos de verdad")}</div>`;
 
-/** Guarda en el iPhone lo que marcas en Hoy. */
-function anotar({ minutos, tarea, hecha, vistas }) {
+/** Guarda en el iPhone lo que marcas y organizas en Hoy. */
+function anotar({ minutos, tarea, hecha, vistas, encargo, quitar, avance, automatico }) {
   const mio = misDatos.mio(), hoyIso = iso(new Date());
   if (minutos) mio.minutos = minutos;
   if (vistas) mio.vistas = [...new Set([...mio.vistas, ...vistas])];
@@ -44,6 +44,18 @@ function anotar({ minutos, tarea, hecha, vistas }) {
     const lista = new Set(mio.hechas[hoyIso] ?? []);
     if (hecha) lista.add(tarea); else lista.delete(tarea);
     mio.hechas = { [hoyIso]: [...lista] }; // las de otros días ya no hacen falta
+  }
+  if (automatico) mio.automatico = automatico;
+  if (quitar) {
+    mio.encargos = mio.encargos.filter((e) => e.hasta >= hoyIso && !quitar.includes(e.id));
+    mio.quitados = [...new Set([...mio.quitados, ...quitar])].slice(-30);
+  }
+  if (encargo) mio.encargos.push(encargo);
+  if (avance) {
+    const [id, titulo, dia] = avance, suyo = mio.encargos.find((e) => e.id === id);
+    if (!suyo) mio.avance[id] = { ...mio.avance[id], [titulo]: dia };
+    else if (dia) suyo.hechas[titulo] = dia;
+    else delete suyo.hechas[titulo];
   }
   misDatos.guardarMio(mio);
 }
