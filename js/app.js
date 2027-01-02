@@ -11,11 +11,12 @@ import * as gemini from "./gemini.js";
 import * as horario from "./horario.js";
 import * as hoy from "./hoy.js";
 
-const VERSION = "0.7";
+const VERSION = "0.8";
 const MAS = { icono: "more_horiz", nombre: "Más" };
 const BARRA = [...PESTANAS.slice(0, 4), MAS];
 const EN_MAS = PESTANAS.slice(4);
 const CADA = 10 * 60e3; // al volver a la app, mira si hay algo nuevo como mucho cada diez minutos
+const FRESCO = 2 * 60e3; // y antes de preguntarle a la IA, si hace más de dos minutos que no mira
 const CADA_PLAN = 30e3, ENSEGUIDA = 300; // ms: el plan se junta con el del PC al volver, mientras la miras y al poco de tocar algo
 const LLEGAN = { // qué traerá cada pestaña y cuándo: el plan acordado
   Asignatura: ["Fase 2", "La ficha de cada asignatura: temas y su peso, cómo se evalúa, temario del Campus y plazos."],
@@ -41,7 +42,7 @@ const invitacion = () => aviso("science", "Estos datos son inventados, para ver 
   + `<div class="tarjeta-app invitacion">${boton("conectar", "link", "Conecta tus datos de verdad")}</div>`;
 
 /** Guarda en el iPhone lo que marcas y organizas en Hoy. `recordar`: cómo está ahora, por si luego quieres `deshacer`. */
-function anotar({ minutos, tarea, hecha, vistas, encargos, quitar, avance, hecho, automatico, recordar, deshacer }) {
+function anotar({ minutos, tarea, hecha, vistas, encargos, quitar, avance, hecho, automatico, leida, recordar, deshacer }) {
   if (recordar) antes = misDatos.mio();
   if (deshacer && !antes) return avisar("Ya no se puede: el plan ha cambiado en el PC");
   if (deshacer) {
@@ -60,6 +61,7 @@ function anotar({ minutos, tarea, hecha, vistas, encargos, quitar, avance, hecho
     mio.hechas = { [hoyIso]: [...lista] }; // las de otros días ya no hacen falta
   }
   if (automatico) mio.automatico = automatico;
+  if (leida) mio.listas = { ...mio.listas, [leida[0]]: leida[1] };
   if (quitar) {
     mio.encargos = mio.encargos.filter((e) => e.hasta >= hoyIso && !quitar.includes(e.id));
     mio.quitados = [...new Set([...mio.quitados, ...quitar])].slice(-30);
@@ -101,11 +103,13 @@ async function conElPc({ pintar: seVe = true } = {}) {
   else await repintar();
 }
 
-/** Lo último del PC, antes de que la IA organice nada: que no parta de un plan viejo. Sin conexión, con lo que hay. */
+/** Lo último del PC, antes de que la IA conteste nada: que no parta de un plan viejo y que sepa lo que acabas de hacer en tus carpetas. Sin
+    conexión, con lo que hay. */
 async function planAlDia() {
-  await Promise.race([conElPc({ pintar: false }), new Promise((sigue) => setTimeout(sigue, 4000))]);
-  const { encargos, temas } = misDatos.resolver(misDatos.copia(), misDatos.mio(), new Date());
-  return { encargos, temas };
+  const datosAlDia = async () => { if (Date.now() - Date.parse(misDatos.copia().traido) > FRESCO) await misDatos.traer(); };
+  await Promise.race([Promise.all([conElPc({ pintar: false }), datosAlDia().catch(() => {})]), new Promise((sigue) => setTimeout(sigue, 5000))]);
+  const { encargos, temas, documentos } = misDatos.resolver(misDatos.copia(), misDatos.mio(), new Date());
+  return { encargos, temas, documentos };
 }
 
 function notaDeHoy(viejo) {

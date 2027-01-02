@@ -9,16 +9,19 @@ import * as encargos from "./encargos.js";
 import { mas } from "./entender.js";
 import { proximo } from "./eventos.js";
 import { corta, cuando, diasEntre, iso, leer, mayuscula } from "./fechas.js";
+import { texto as loQuePone } from "./datos.js";
 import * as gemini from "./gemini.js";
 import { organizar } from "./organizador.js";
+import { abrir, delQueHabla } from "./visor.js";
 
 const PASO = 30, POCOS = 7; // minutos que suma cada toque, y hasta cuántos días se enseñan uno a uno sin pedirlo
 const DE_UNA_VEZ = 3; // de los próximos días, cuántos salen al principio
 const PARA_EMPEZAR = "Por ejemplo: «química hasta el examen, 4 horas al día, y luego automática hasta el 12». O elige aquí:";
 const PARA_CAMBIARLO = "Por ejemplo: «mejor 3 horas» o «mañana descanso». O cámbialo aquí:";
 const CAMBIOS = "Por ejemplo: «mejor 3 horas», «mañana descanso» o «y luego automática hasta el 12».";
-const CON_IA = { empezar: "Por ejemplo: «química hasta el examen, hoy de 8 a 10 y los demás días de 10 a 2». O elige aquí:",
-  cambios: "Por ejemplo: «mejor de 5 a 8», «mañana descanso» o «y luego automática hasta el 12»." };
+const CON_IA = { empezar: "Por ejemplo: «química hasta el examen, hoy de 8 a 10 y los demás días de 10 a 2». Y pregúntame lo que quieras de lo "
+    + "que tienes: «¿qué test hay de automática?». O elige aquí:",
+  cambios: "Por ejemplo: «mejor de 5 a 8», «mañana descanso» o «¿dónde está resuelto el del etano?»." };
 const CHARLA = 4; // de lo que os habéis dicho, lo último que se le recuerda a la IA
 const { horas } = contar;
 
@@ -26,14 +29,20 @@ const sumar = (lista) => lista.reduce((n, t) => n + t.minutos, 0);
 /** «el vie 1 ene, el sáb 2 ene y el dom 3 ene» */
 const enLista = (cosas) => (cosas.length > 1 ? `${cosas.slice(0, -1).join(", ")} y ${cosas.at(-1)}` : cosas[0]);
 
-function filaTarea(t, abierto, accion) {
+/** El botón que abre un documento de tus carpetas. */
+const abridor = (accion, valor, texto) => `<button type="button" class="abrelo" data-accion="${accion}" data-valor="${escapar(valor)}">`
+  + `${simbolo("open_in_new")}${escapar(texto)}</button>`;
+
+/** Una tarea. `doc`, si habla de un documento de tus carpetas que se puede abrir (js/visor.js). */
+function filaTarea(t, abierto, accion, doc = null) {
   const a = POR_SIGLA[t.sigla], id = escapar(t.id), conHora = t.empieza !== undefined, solucion = encargos.solucion(t.motivo ?? "");
   return `<div class="tarea"><label><input type="checkbox" data-accion="${accion}" data-valor="${id}"${t.hecha ? " checked" : ""}>`
     + `<span class="caja"></span><span class="texto">${conHora ? `<b class="hora">${encargos.cuando(t)}</b>` : ""}${punto(a?.color ?? "var(--apagado)")}`
     + `${a ? `<b>${a.sigla}</b> · ` : ""}${escapar(t.titulo)}${conHora ? "" : `\u00a0· ${t.minutos}\u00a0min`}`
-    + `${solucion ? `<small>Solución: ${escapar(solucion)}</small>` : ""}</span></label>`
+    + `${solucion && !doc ? `<small>Solución: ${escapar(solucion)}</small>` : ""}</span></label>`
     + `<button type="button" class="ayuda" data-accion="motivo" data-valor="${id}" aria-expanded="${abierto}" `
     + `aria-label="Por qué esta tarea">${simbolo("help")}</button>`
+    + `${doc ? abridor("abrir", t.id, solucion ? `Solución: ${solucion}` : doc.titulo) : ""}`
     + `${abierto ? `<p class="motivo">${escapar(t.motivo)}</p>` : ""}</div>`;
 }
 
@@ -55,6 +64,7 @@ export function montar(raiz, datos, hoy, avisar, anotar, planAlDia) {
   const examen = (sigla) => (examenes[sigla] ??= [proximo(datos.eventos.filter((e) => e.sigla === sigla), ["examen", "parcial"], hoy)
     ?.inicio.slice(0, 10) ?? null])[0];
   const con = () => ({ hoy: dia, temas: datos.temas, sin: datos.sin, encargos: datos.encargos ?? [], examen });
+  const abren = new Map(), deQue = (t) => `${t.titulo}. ${t.motivo ?? ""}`; // de cada tarea que sale: el documento del que habla, y lo que dice de él
   const vista = { minutos: datos.minutos ?? 60, motivos: new Set(), proximos: 0, pregunta: null, cambio: "",
     pensando: "", dicho: null, sinIA: "", charla: [] }; // con la IA: lo que está leyendo, lo que contesta, por qué no ha podido y lo de antes
   /** Si lo que escribes lo lee la IA. Cuando no puede con algo, eso lo leen las reglas de la app. */
@@ -141,7 +151,7 @@ export function montar(raiz, datos, hoy, avisar, anotar, planAlDia) {
   const sinIA = () => (vista.sinIA ? `<p class="falta">${escapar(vista.sinIA)}. Lo lee la app con sus reglas:</p>` : "");
   /** Lo que contesta la IA a lo último que has escrito y, si ha tocado tus planes, el botón para dejarlos como estaban. */
   const respuesta = () => (vista.dicho ? `<p class="respuesta">${simbolo("auto_awesome")}<span>${escapar(vista.dicho.respuesta)}</span></p>`
-    + (vista.dicho.cambia ? boton("deshacer", "undo", "Deshacer") : "") : "");
+    + vista.dicho.abrir.map((d) => abridor("ofrecido", d.id, d.titulo)).join("") + (vista.dicho.cambia ? boton("deshacer", "undo", "Deshacer") : "") : "");
   /** El cuadro para escribirle y lo que va debajo; mientras la IA lo piensa, lo que le has dicho. */
   const escribele = (texto, invita, id, debajo) => (vista.pensando
     ? `<p class="respuesta pensando">${simbolo("progress_activity")}<span>«${escapar(vista.pensando)}»</span></p>`
@@ -151,7 +161,11 @@ export function montar(raiz, datos, hoy, avisar, anotar, planAlDia) {
   /** Y si el plan aún va por su lado, a que sea el mismo que el del PC. */
   const invitaPc = () => (datos.compartido === false ? boton("juntar", "sync", "Que salga también en el PC") : "");
 
-  const pregunta = (p) => `<div class="etiqueta"><span>Plan del Día</span></div><p class="pregunta">${p.cambia ? "¿Qué cambio?" : "¿Qué vas a estudiar?"}</p>`
+  /** Lo que Claude ha cambiado hace poco en tus listas de ejercicios, con lo nuevo de tus carpetas. */
+  const alDia = () => (datos.listas ?? []).map(({ sigla, dice }) => `<p class="respuesta">${simbolo("playlist_add_check")}<span>Tu lista de ${escapar(sigla)}, al día. `
+    + `${escapar(dice)} <button type="button" class="vale" data-accion="leido" data-valor="${escapar(sigla)}">Vale</button></span></p>`).join("");
+
+  const pregunta = (p) => `<div class="etiqueta"><span>Plan del Día</span></div>${alDia()}<p class="pregunta">${p.cambia ? "¿Qué cambio?" : "¿Qué vas a estudiar?"}</p>`
     + `${respuesta()}${escribele(p.texto, "Cuéntamelo a tu manera…", "campos", () => campos(p))}<div class="pie-tarjeta">${invitaIA()}${invitaPc()}`
     + (contar.vivos(con()).length ? boton("cancelar", "close", "Cancelar") : boton("automatico", "shuffle", "Que lo elija la app"))
     + `${p.cambia ? boton("quitar", "delete", "Quitar este plan") : ""}</div>`;
@@ -214,8 +228,9 @@ export function montar(raiz, datos, hoy, avisar, anotar, planAlDia) {
       Object.assign(datos, await planAlDia?.());
       const examenes = Object.fromEntries(Object.keys(datos.temas).map((s) => [s, proximo(datos.eventos.filter((e) => e.sigla === s),
         ["examen", "parcial"], hoy)?.inicio]).filter(([, inicio]) => inicio));
-      const { respuesta, planes, hechos, quitar } = await organizar(gemini.preguntar, texto,
-        { ahora: creado(), temas: datos.temas, sin: datos.sin, encargos: datos.encargos, examenes }, vista.charla, sigla ?? "");
+      const { respuesta, planes, hechos, quitar, abrir: ofrece } = await organizar(gemini.preguntar, texto,
+        { ahora: creado(), temas: datos.temas, sin: datos.sin, encargos: datos.encargos, examenes, documentos: datos.documentos },
+        vista.charla, sigla ?? "", (d) => loQuePone(d).catch(() => ""));
       const cambia = planes.length + hechos.length + quitar.length > 0;
       if (cambia) {
         anotar?.({ recordar: true });
@@ -225,7 +240,8 @@ export function montar(raiz, datos, hoy, avisar, anotar, planAlDia) {
         datos.encargos = [...datos.encargos.filter((e) => !quitar.includes(e.id)), ...planes];
         anotar?.({ encargos: planes, quitar });
       }
-      Object.assign(vista, { dicho: { respuesta, cambia }, charla: [...vista.charla, [texto, respuesta]].slice(-CHARLA), cambio: "", proximos: 0,
+      const abiertos = (datos.documentos ?? []).filter((d) => ofrece.includes(d.id) && d.archivos?.length);
+      Object.assign(vista, { dicho: { respuesta, cambia, abrir: abiertos }, charla: [...vista.charla, [texto, respuesta]].slice(-CHARLA), cambio: "", proximos: 0,
         pregunta: cambia ? null : p && nueva(p.cambia) });
     } catch (error) { // sin conexión, sin cuota o ha contestado algo que no vale: lo escrito sigue en el cuadro
       vista.sinIA = error instanceof gemini.Fallo ? error.message : "Gemini no ha contestado bien";
@@ -239,6 +255,9 @@ export function montar(raiz, datos, hoy, avisar, anotar, planAlDia) {
 
   const deHoy = (e) => (encargos.reparto(e, dia)[dia] ?? []).map((t) => ({ ...t, sigla: e.sigla, id: `${e.id}|${t.titulo}`,
     motivo: encargos.motivo(e, t), hecha: e.hechas[t.titulo] === dia }));
+
+  /** Una tarea, con el documento de tus carpetas del que habla. */
+  const fila = (t, accion) => filaTarea(t, vista.motivos.has(t.id), accion, abren.set(t.id, [delQueHabla(deQue(t), t.sigla, datos.documentos ?? []), deQue(t)]).get(t.id)[0]);
 
   /** Las que tienen hora, en orden; las que no, delante. */
   const porHora = (tareas) => [...tareas].sort((x, y) => (x.empieza ?? -1) - (y.empieza ?? -1));
@@ -265,8 +284,8 @@ export function montar(raiz, datos, hoy, avisar, anotar, planAlDia) {
 
   function mio(ahora, despues) {
     const tareas = ahora.flatMap(deHoy), quedan = despues.length || ahora.some((e) => e.hasta > dia);
-    return cabeza(tareas) + respuesta() + ahora.map(dePlan).join("")
-      + (porHora(tareas).map((t) => filaTarea(t, vista.motivos.has(t.id), "encargada")).join("") || `<div class="vacio">${!ahora.length
+    return cabeza(tareas) + alDia() + respuesta() + ahora.map(dePlan).join("")
+      + (porHora(tareas).map((t) => fila(t, "encargada")).join("") || `<div class="vacio">${!ahora.length
         ? `Hoy no toca nada: tu plan empieza ${cuando(diasEntre(hoy, leer(despues[0].desde)))}.`
         : ahora.some((e) => e.minutos[dia]) ? "Lo tienes todo hecho. ¡Bien!" : "Hoy toca descansar."}</div>`)
       + despues.map(dePlan).join("") + (vista.proximos ? proximos([...ahora, ...despues]) : "") + `<div class="pie-tarjeta">`
@@ -289,9 +308,9 @@ export function montar(raiz, datos, hoy, avisar, anotar, planAlDia) {
 
   function automatico() {
     const lista = datos.planes?.[vista.minutos] ?? datos.plan?.filter((t) => t.desde <= vista.minutos) ?? [];
-    return cabeza(lista) + `<div class="rotulo">Tiempo que tienes hoy</div>`
+    return cabeza(lista) + alDia() + `<div class="rotulo">Tiempo que tienes hoy</div>`
       + segmentos("minutos", "Tiempo que tienes hoy", MINUTOS.map((m) => [m, `${m} min`]), vista.minutos)
-      + (lista.map((t) => filaTarea({ ...t, id: String(t.id) }, vista.motivos.has(String(t.id)), "tarea")).join("")
+      + (lista.map((t) => fila({ ...t, id: String(t.id) }, "tarea")).join("")
         || '<div class="vacio">Nada pendiente para hoy con el tiempo elegido.</div>')
       + (datos.plan ? boton("rehacer", "refresh", "Rehacer el plan") : "") // el de verdad lo calcula el PC
       + (datos.temas ? boton("otro", "edit_calendar", "Elijo yo qué estudiar") : "");
@@ -338,6 +357,11 @@ export function montar(raiz, datos, hoy, avisar, anotar, planAlDia) {
       pintar();
     },
     motivo: (valor) => { vista.motivos.delete(valor) || vista.motivos.add(valor); pintar(); },
+    abrir: (valor) => { const [doc, busca] = abren.get(valor); abrir(doc, { busca, avisar }); },
+    ofrecido: (valor) => {
+      const d = vista.dicho.abrir.find((x) => x.id === valor);
+      abrir(d, { cual: d.archivos.length > 1 ? "fotos" : 0, busca: vista.dicho.respuesta, avisar });
+    },
     rehacer: () => avisar("El plan de la versión de prueba es fijo"),
     encargada: (valor) => {
       const e = mios().find((x) => valor.startsWith(`${x.id}|`)), titulo = valor.slice(e.id.length + 1);
@@ -350,6 +374,12 @@ export function montar(raiz, datos, hoy, avisar, anotar, planAlDia) {
     cancelar: () => { Object.assign(vista, { pregunta: null, dicho: null, sinIA: "" }); pintar(); },
     mandar,
     deshacer: () => anotar?.({ deshacer: true }),
+    leido: (valor) => {
+      const suya = datos.listas.find((x) => x.sigla === valor);
+      datos.listas = datos.listas.filter((x) => x !== suya);
+      anotar?.({ leida: [valor, suya.cuando] });
+      pintar();
+    },
     automatico: () => { vista.pregunta = null; datos.automatico = true; anotar?.({ automatico: dia }); pintar(); },
     cambiar: (valor) => {
       Object.assign(vista, { pregunta: nueva(con().encargos.find((e) => e.id === valor)), dicho: null, sinIA: "" });

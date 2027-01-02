@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- El hueco donde js/visor.js abre un test o un informe de tus carpetas. Lo que abre va en otro marco, encerrado (sandbox): no llega a tus claves ni,
+     con esta política, que hereda, a internet. El de fuera es de la app, y por eso se abre también sin conexión: un marco encerrado no se lo puede
+     pedir a lo que guarda sw.js. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'">
+<style>html, body, iframe { display: block; width: 100%; height: 100%; margin: 0; border: 0; background: #fff; }</style>
+<script>
+/** Esto corre allí dentro, antes que la página. */
+function dentro(caja) {
+  // lo que guarda en el navegador («por dónde iba en el test») lo guarda la app, que allí encerrada no puede
+  const avisa = () => parent.postMessage({ guardado: caja }, "*");
+  const suyo = { getItem: (k) => caja[k] ?? null, setItem(k, v) { caja[k] = String(v); avisa(); }, removeItem(k) { delete caja[k]; avisa(); },
+    clear() { for (const k of Object.keys(caja)) delete caja[k]; avisa(); }, key: (n) => Object.keys(caja)[n] ?? null, get length() { return Object.keys(caja).length; } };
+  Object.defineProperty(window, "localStorage", { value: suyo, configurable: true });
+  // sus enlaces a otra parte de la página llevan allí sin apuntarse en el historial: si no, para cerrarla habría que volver por todos
+  addEventListener("click", (e) => {
+    const a = e.target.closest?.("a[href]"), va = a?.getAttribute("href") ?? "";
+    if (e.defaultPrevented || !va) return;
+    if (!va.startsWith("#")) { a.target = "_blank"; return; } // los de fuera, en Safari
+    e.preventDefault();
+    const id = decodeURIComponent(va.slice(1));
+    (document.getElementById(id) ?? document.getElementsByName(id)[0] ?? document.documentElement).scrollIntoView();
+  });
+}
+
+let marco = null;
+addEventListener("message", ({ source, origin, data }) => {
+  if (source === parent && origin === location.origin && typeof data?.html === "string") { // solo la app, no otra web
+    const antes = `<script>(${dentro})(${JSON.stringify(data.guardado ?? {}).replaceAll("<", "\\u003c")})<\/script>`;
+    marco = document.createElement("iframe");
+    marco.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox");
+    marco.title = data.titulo ?? "";
+    marco.srcdoc = data.html.replace(/^\s*(<!doctype[^>]*>)?/i, (x) => x + antes);
+    document.body.replaceChildren(marco);
+  } else if (marco && source === marco.contentWindow && data?.guardado) parent.postMessage({ guardado: data.guardado }, location.origin);
+});
+if (parent !== window) parent.postMessage({ listo: true }, location.origin);
+</script>
+</head>
+<body></body>
+</html>

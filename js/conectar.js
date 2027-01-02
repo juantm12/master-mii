@@ -68,6 +68,6 @@ export const laIA = (raiz, alConectar) => montar(raiz, {
     "Toca <b>Crear clave de API</b> (o abre la que ya salga en la lista) y cópiala.",
     "Vuelve aquí y pégala:"],
   clave: "Clave de Google AI Studio", muestra: "La clave que has copiado", probar: gemini.conectar,
-  pie: "La clave se guarda en este iPhone y solo se manda a Google, con lo que escribes en el plan y los nombres de tus ejercicios. Es para "
-    + "ti: no se la pases a nadie.",
+  pie: "La clave se guarda en este iPhone y solo se manda a Google, con lo que escribes en el plan, los nombres de tus ejercicios, la lista de lo "
+    + "que hay en tus carpetas y lo que pone el documento por el que le preguntes. Es para ti: no se la pases a nadie.",
 }, alConectar);

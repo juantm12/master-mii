@@ -1,13 +1,15 @@
 // Los datos de verdad. Están en el repositorio PRIVADO de GitHub y los lee este iPhone con una clave de solo lectura
 // que se pega una vez. La clave y la última copia se guardan solo en este iPhone; esta página pública no lleva nada.
-//   datos-iphone/datos.json   lo del PC: calendario, horario, plan y novedades (movil/exportar.py)
+//   datos-iphone/datos.json   lo del PC: calendario, horario, plan, novedades y la lista de lo que hay en tus carpetas (movil/exportar.py)
 //   movil/novedades.json      lo del escaneo de cada mañana en la nube, si está
+// y, sueltos, los archivos de tus carpetas y lo que pone cada uno (movil/archivos.py): se baja el que abres o el que pide leer la IA del plan.
 import { DIAS_PLAZOS, GRUPOS } from "../generado/escritorio.js";
 import { sustituidos } from "./encargos.js";
 import { diasEntre, iso, leer, masDias } from "./fechas.js";
 
-const REPOSITORIO = "https://api.github.com/repos/juantm12/asistente-master/contents/";
-const CLAVE = "mii.clave", COPIA = "mii.copia", MIO = "mii.mio";
+const REPOSITORIO = "https://api.github.com/repos/juantm12/asistente-master/";
+const CLAVE = "mii.clave", COPIA = "mii.copia", MIO = "mii.mio", GUARDADOS = "mii.guardados";
+const ABIERTOS = "mii-archivos", CABEN = 300e6; // los últimos archivos que has abierto se quedan en el iPhone, hasta 300 MB
 const PATRON = /^github_pat_\w{20,}$/;
 
 /** Para crear la clave: el formulario de GitHub, con todo relleno menos el repositorio, que no deja. */
@@ -19,30 +21,66 @@ const guardar = (caja, valor) => localStorage.setItem(caja, JSON.stringify(valor
 
 export const hayClave = () => localStorage.getItem(CLAVE) !== null;
 export const copia = () => abrir(COPIA, null);
-/** Lo que marcas en el iPhone (tareas hechas, novedades vistas, tu horario, tus planes). Con el plan conectado con el PC (`compartido`,
+/** Lo que marcas en el iPhone (tareas hechas, novedades vistas, tu horario, tus planes y los avisos de tus listas que ya has leído). Con el plan conectado con el PC (`compartido`,
     en compartido.js), en `encargos` y en `hechos` está lo de los dos. Sin conectar, lo tuyo se queda aquí, y de los planes que
     vienen del PC se guarda lo que has hecho en ellos (`avance`) y los que has quitado o cambiado (`quitados`).
     `hechos`: {sigla: {ejercicio: día}}, lo que ya has hecho de tu lista, para que otro plan no lo repita. */
 export const mio = () => ({ hechas: {}, vistas: [], minutos: null, escenario: null, encargos: [], avance: {}, quitados: [],
-  hechos: {}, automatico: null, compartido: false, ...abrir(MIO, {}) });
+  hechos: {}, automatico: null, compartido: false, listas: {}, ...abrir(MIO, {}) });
 export const guardarMio = (cambios) => guardar(MIO, { ...mio(), ...cambios });
 
 export function olvidar() {
-  for (const caja of [CLAVE, COPIA, MIO]) localStorage.removeItem(caja);
+  for (const caja of Object.keys(localStorage)) if (/^mii\.(clave|copia|mio|guardados|visor)/.test(caja)) localStorage.removeItem(caja);
+  globalThis.caches?.delete(ABIERTOS);
 }
 
 export class Fallo extends Error {}
 
-async function pedir(rama, archivo, clave) {
+async function pedir(que, clave, leer, alto = undefined) {
   let r;
   try {
-    r = await fetch(`${REPOSITORIO}${archivo}?ref=${rama}`, { cache: "no-store",
+    r = await fetch(`${REPOSITORIO}${que}`, { cache: "no-store", signal: alto,
       headers: { Authorization: `Bearer ${clave}`, Accept: "application/vnd.github.raw+json" } });
   } catch { throw new Fallo("Sin conexión"); }
   if (r.status === 401) throw new Fallo("La clave no vale o ha caducado");
   if (r.status === 404) return null;
   if (!r.ok) throw new Fallo(`GitHub no responde bien (${r.status})`);
-  try { return await r.json(); } catch { throw new Fallo("Los datos han llegado a medias"); }
+  try { return await leer(r); } catch { throw new Fallo("Los datos han llegado a medias"); }
+}
+const json = (r) => r.json();
+
+const textos = new Map(); // los que ya se han bajado
+/** Lo que pone un documento de tus carpetas («» si no está o aún no ha subido). `sha`: el nombre con el que está en GitHub. */
+export async function texto({ texto: sha }) {
+  if (!sha) return "";
+  if (!textos.has(sha)) textos.set(sha, await pedir(`git/blobs/${sha}`, localStorage.getItem(CLAVE), (r) => r.text()) ?? "");
+  return textos.get(sha);
+}
+
+/** Un archivo de tus carpetas, entero: si ya lo habías abierto, de lo guardado en el iPhone; si no, de GitHub, diciendo cuánto lleva (de 0 a
+    1). Con `alto` se corta a medias. */
+export async function archivo([sha, pesa], avance = () => {}, alto = undefined) {
+  const caja = await globalThis.caches?.open(ABIERTOS).catch(() => null), url = `${REPOSITORIO}git/blobs/${sha}`;
+  const apuntar = async () => {
+    const lista = [[sha, pesa], ...abrir(GUARDADOS, []).filter(([otro]) => otro !== sha)];
+    let ocupan = 0;
+    const caben = lista.filter(([, suyo], n) => (ocupan += suyo) <= CABEN || !n);
+    for (const [otro] of lista.filter((x) => !caben.includes(x))) await caja.delete(`${REPOSITORIO}git/blobs/${otro}`);
+    guardar(GUARDADOS, caben);
+  };
+  const guardado = await caja?.match(url);
+  if (guardado) { await apuntar(); return guardado.blob(); }
+  const llega = await pedir(`git/blobs/${sha}`, localStorage.getItem(CLAVE), async (r) => {
+    const lector = r.body.getReader(), trozos = [];
+    for (let van = 0, x = await lector.read(); !x.done; x = await lector.read()) {
+      trozos.push(x.value);
+      avance(Math.min(1, (van += x.value.length) / pesa));
+    }
+    return new Blob(trozos);
+  }, alto);
+  if (!llega) throw new Fallo("Ese archivo ya no está: dale a «Actualizar», en «Más»");
+  if (caja) await caja.put(url, new Response(llega)).then(apuntar).catch(() => {});
+  return llega;
 }
 
 /** Un PC sin poner al día no manda los temas, o los manda sin las listas de ejercicios: valen los de la última vez. */
@@ -53,8 +91,8 @@ const atrasados = (temas, antes) => Boolean(antes) && (!temas || (Object.values(
 export async function traer(nueva = null) {
   const clave = nueva === null ? localStorage.getItem(CLAVE) : nueva.trim();
   if (!PATRON.test(clave ?? "")) throw new Fallo("Eso no parece la clave: empieza por «github_pat_»");
-  const [pc, nube] = await Promise.all([pedir("datos-iphone", "datos.json", clave),
-    pedir("movil", "novedades.json", clave).catch(() => null)]); // sin la nube también vale: queda lo del PC
+  const [pc, nube] = await Promise.all([pedir("contents/datos.json?ref=datos-iphone", clave, json),
+    pedir("contents/novedades.json?ref=movil", clave, json).catch(() => null)]); // sin la nube también vale: queda lo del PC
   if (!pc) throw new Fallo("La clave no llega a tus datos: revisa que hayas elegido «asistente-master» y «Contents»");
   const antes = copia();
   if (antes && atrasados(pc.temas, antes.pc.temas)) Object.assign(pc, { temas: antes.pc.temas, sin: antes.pc.sin });
@@ -149,6 +187,8 @@ export function resolver({ pc, nube, acumuladas }, marcas, ahora) {
       .sort((a, b) => prioridad(a) - prioridad(b)),
     temas: conLoHecho(pc.temas ?? null, marcas.hechos),
     sin: pc.sin ?? [],
+    documentos: pc.documentos ?? [],
+    listas: Object.entries(pc.listas ?? {}).filter(([s, { cuando }]) => marcas.listas?.[s] !== cuando).map(([sigla, x]) => ({ sigla, ...x })),
     encargos: marcas.compartido ? marcas.encargos.map((e) => ({ ...e, hechas: { ...e.hechas } })) : juntarEncargos(pc, marcas),
     compartido: Boolean(marcas.compartido),
     automatico: marcas.automatico === hoy,

@@ -1,6 +1,7 @@
 // La IA del plan en el iPhone: Gemini, de Google, que es gratis con una clave que se pega una vez. La clave se guarda solo en este
-// iPhone y solo se le manda a Google, junto con lo que dice organizador.js: lo que escribes en el plan, tus planes y los nombres de tus
-// ejercicios. Sin clave, o si Gemini no responde, lo que escribes lo lee la app con sus reglas (entender.js).
+// iPhone y solo se le manda a Google, junto con lo que dice organizador.js: lo que escribes en el plan, tus planes, los nombres de tus
+// ejercicios, la lista de lo que hay en tus carpetas y lo que pone el documento que pida leer. Sin clave, o si Gemini no responde, lo que escribes
+// lo lee la app con sus reglas (entender.js).
 import { ESQUEMA, SISTEMA } from "../generado/escritorio.js";
 
 const DIRECCION = "https://generativelanguage.googleapis.com/v1beta/models/", CLAVE = "mii.ia";

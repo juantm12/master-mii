@@ -1,7 +1,7 @@
 // El plan lo organiza una IA: plan/organizador.py, función a función y con sus mismas instrucciones (lo comprueba
 // pruebas/test_organizador.py). Ella entiende lo que escribes y decide; las cuentas las hace encargos.js, y lo que devuelve se comprueba.
 // En el iPhone la IA es Gemini (gemini.js). `sabe` es lo que se sabe: {ahora: «2026-12-31T19:25:41», temas, sin, encargos, examenes:
-// {sigla: «2027-01-08T16:00»}}, con los días como «2027-01-08».
+// {sigla: «2027-01-08T16:00»}, documentos: [los de sus carpetas]}, con los días como «2027-01-08».
 import { POR_SIGLA } from "./componentes.js";
 import { MAX_DIAS, MAX_MINUTOS, vivos as queViven } from "./contar.js";
 import * as encargos from "./encargos.js";
@@ -11,6 +11,9 @@ import { corta, cuando, diasEntre, hora, iso, larga, leer } from "./fechas.js";
 const PRIORIDAD = { 1: "imprescindible", 2: "conviene", 3: "si sobra tiempo" };
 const DIAS_VISTA = 14, SIN_MINUTOS = 30, MAX_FALLOS = 6;
 const DE_NOCHE = 5 * 60; // lo que empieza antes de las 5 es la noche de ese día, no su madrugada: «hoy de 12 a 2»
+const MIRA = 3, LEE = 120000, ABRE = 2; // los documentos que puede leer de una vez, cuántas letras entre todos, y los que le puede ofrecer para abrir
+const NUEVO = 3; // días que un documento suyo sale como nuevo
+const DE_FUERA = { mano: "A mano", entregas: "Sus entregas", campus: "Del Campus", wuolah: "De Wuolah" };
 
 // ---- Lo que se le pregunta
 
@@ -72,8 +75,59 @@ function asignatura(s, sabe, hoy) {
       `${s}${n += 1} · ${x.titulo} · ${x.minutos} min · ${PRIORIDAD[x.prioridad]}${x.hecho ? " · ya hecho" : ""}`)])];
 }
 
-/** Todo lo que la IA tiene que saber, y lo que le escribe él. `charla`: lo último que os habéis dicho, [[él, tú]]. */
-export function pregunta(texto, sabe, charla = [], sigla = "") {
+/** Lo que hay en sus carpetas (fuentes/documentos.py), cada documento con su código: [[«D4», documento]]. */
+const documentosDe = (sabe) => (sabe.documentos ?? []).map((d, i) => [`D${i + 1}`, d]);
+
+/** Los documentos de una asignatura. De los que ha hecho él, si la prepara (`entero`), de qué van y lo que tienen dentro. */
+function carpetas(s, sabe, hoy, entero) {
+  const suyos = documentosDe(sabe).filter(([, d]) => d.sigla === s).map(([c, d]) => [c, d, diasEntre(leer(d.nuevo), hoy)]), lineas = [];
+  for (const [c, d, hace] of suyos.filter(([, x]) => x.de === "tuyo")) {
+    lineas.push(`${c} · ${d.titulo}${hace <= NUEVO ? ` · nuevo, de ${cuando(-hace)}` : ""}${d.letras ? "" : " · no se puede leer"}`);
+    if (entero) lineas.push(...[["Va de", d.va_de], ["Dentro", d.dentro]].filter(([, x]) => x).map(([que, x]) => `   ${que}: ${x}`));
+  }
+  for (const [de, rotulo] of Object.entries(DE_FUERA)) {
+    const otros = suyos.filter(([, d]) => d.de === de).map(([c, d, hace]) =>
+      `${c} ${d.titulo}${hace <= NUEVO ? " (nuevo)" : ""}${d.letras ? "" : " (no se puede leer)"}`);
+    if (otros.length) lineas.push(`${rotulo}: ${otros.join(" · ")}`);
+  }
+  return lineas.length ? [`${s}:`, ...lineas] : [];
+}
+
+/** En minúsculas y sin tildes, para comparar. */
+const llano = (texto) => texto.toLowerCase().normalize("NFD").replace(/\p{Mn}/gu, "");
+const largo = (texto) => [...texto].length; // como en Python: un emoji o una letra de fórmula cuentan uno
+
+/** Lo que pone un documento. Si no cabe entero, el principio y los trozos (páginas o apartados) que más hablan de `sobre`. */
+export function recorta(texto, sobre, tope) {
+  if (largo(texto) <= tope) return texto;
+  const trozos = texto.split(/\n(?=\[pág\. \d+\]\n|#{1,4} )/).flatMap((x) => {
+    const letras = [...x];
+    return Array.from({ length: Math.ceil(letras.length / 6000) }, (_, i) => letras.slice(i * 6000, (i + 1) * 6000).join(""));
+  });
+  const raices = new Set((llano(sobre).match(/[a-zñ0-9]{4,}/g) ?? []).map((p) => p.slice(0, 6)));
+  const puntos = trozos.map(llano).map((x) => [...raices].filter((r) => x.includes(r)).length), dentro = new Set();
+  let usado = 0;
+  for (const i of trozos.map((_, n) => n).sort((a, b) => (a > 0) - (b > 0) || puntos[b] - puntos[a] || a - b)) {
+    if (usado + largo(trozos[i]) > tope) continue;
+    dentro.add(i);
+    usado += largo(trozos[i]);
+  }
+  return [...dentro].sort((a, b) => a - b).map((i) => (i === 0 || dentro.has(i - 1) ? "" : "[…]\n") + trozos[i]).join("\n");
+}
+
+/** Los documentos que ha pedido ver, con lo que ponen. `abrir`: de un documento de la lista a su texto («» si no se puede). */
+async function loQuePone(codigos, sabe, sobre, abrir) {
+  const docs = new Map(documentosDe(sabe)), lineas = [];
+  for (const c of codigos) {
+    const pone = docs.get(c).letras ? await abrir(docs.get(c)) : "";
+    lineas.push("", `LO QUE PONE EN ${c} · ${docs.get(c).titulo}`, recorta(pone, sobre, Math.floor(LEE / codigos.length)) || "No se puede leer.");
+  }
+  return lineas;
+}
+
+/** Todo lo que la IA tiene que saber, y lo que le escribe él. `charla`: lo último que os habéis dicho, [[él, tú]]; `visto`: lo que ponen
+    los documentos que ha pedido ver. */
+export function pregunta(texto, sabe, charla = [], sigla = "", visto = []) {
   const ahora = leer(sabe.ahora), hoy = iso(ahora), mios = vivos(sabe);
   const conTemas = Object.keys(sabe.temas).filter((s) => sabe.temas[s].lista.length), prepara = conTemas.filter((s) => !sabe.sin.includes(s));
   const fines = [...prepara.map((s) => sabe.examenes[s]).filter(Boolean), ...mios.map((e) => e.hasta)];
@@ -83,12 +137,14 @@ export function pregunta(texto, sabe, charla = [], sigla = "") {
   for (const [rotulo, cuales] of [["ASIGNATURAS QUE PREPARA", prepara], ["ASIGNATURAS QUE NO PREPARA", conTemas.filter((s) => sabe.sin.includes(s))]]) {
     cuales.forEach((s, i) => lineas.push("", ...(i ? [] : [rotulo]), ...asignatura(s, sabe, ahora)));
   }
+  const docs = [...new Set([...prepara, ...(sabe.documentos ?? []).map((d) => d.sigla)])].flatMap((s) => carpetas(s, sabe, ahora, prepara.includes(s)));
+  if (docs.length) lineas.push("", "LO QUE HAY EN SUS CARPETAS", ...docs);
   lineas.push("", "PLANES DE AHORA", ...mios.map((e) => JSON.stringify(enSuFormato(e, sabe))));
   if (mios.length) lineas.push(...mios.flatMap((e) => comoVa(e, sabe)));
   else lineas.push("Ninguno todavía.");
   if (charla.length) lineas.push("", "LO QUE OS HABÉIS DICHO", ...charla.flatMap(([suyo, tuyo]) => [`Él: ${suyo}`, `Tú: ${tuyo}`]));
   if (sigla) lineas.push("", `Está mirando ${sigla}: si no nombra otra asignatura, habla de esa.`);
-  return [...lineas, "", "LO QUE TE ESCRIBE AHORA", texto].join("\n");
+  return [...lineas, ...visto, "", "LO QUE TE ESCRIBE AHORA", texto].join("\n");
 }
 
 // ---- Lo que contesta
@@ -227,14 +283,22 @@ export function comprobar(r, sabe) {
   }
   const fuera = new Set([...nuevos.map((e) => e.sigla), ...r.quitar]);
   fallos.push(...choques(nuevos, mios.filter((e) => !fuera.has(e.sigla))));
+  const docs = new Map(documentosDe(sabe)), abrir = [...new Set(r.abrir ?? [])].filter((c) => docs.has(c)).map((c) => docs.get(c).id).slice(0, ABRE);
   return { respuesta: r.respuesta.trim(), planes: nuevos, hechos: hechos.map(([s, , x]) => [s, x.titulo]),
-    quitar: mios.filter((e) => fuera.has(e.sigla)).map((e) => e.id), fallos: fallos.slice(0, MAX_FALLOS) };
+    quitar: mios.filter((e) => fuera.has(e.sigla)).map((e) => e.id), fallos: fallos.slice(0, MAX_FALLOS), abrir };
 }
 
-/** Lo que decide la IA (`preguntar`: de la pregunta a su respuesta), ya comprobado. Si algo no vale, se le dice una vez. */
-export async function organizar(preguntar, texto, sabe, charla = [], sigla = "") {
-  const pide = pregunta(texto, sabe, charla, sigla);
-  let contesta = await preguntar(pide), hecho = comprobar(contesta, sabe);
+/** Lo que decide la IA (`preguntar`: de la pregunta a su respuesta), ya comprobado. Si pide ver algún documento, se le enseña (`abrir`)
+    y se le vuelve a preguntar. Si algo no vale, se le dice una vez. */
+export async function organizar(preguntar, texto, sabe, charla = [], sigla = "", abrir = async () => "") {
+  let pide = pregunta(texto, sabe, charla, sigla), contesta = await preguntar(pide);
+  const docs = new Map(documentosDe(sabe)), ver = [...new Set(contesta.mirar ?? [])].filter((c) => docs.has(c)).slice(0, MIRA);
+  if (ver.length) {
+    const sobre = [...charla.slice(-1).map(([suyo]) => suyo), texto].join(" ");
+    pide = pregunta(texto, sabe, charla, sigla, [...await loQuePone(ver, sabe, sobre, abrir), "", "Ya lo has visto: contesta ahora, con `mirar` vacío."]);
+    contesta = await preguntar(pide);
+  }
+  let hecho = comprobar(contesta, sabe);
   if (hecho.fallos.length) {
     contesta = await preguntar([pide, "", "LO QUE HAS CONTESTADO", JSON.stringify(contesta), "", "NO VALE", ...hecho.fallos,
       "Devuélvelo todo otra vez, corregido."].join("\n"));

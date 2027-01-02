@@ -121,12 +121,16 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--arri
 .ayuda .simbolo { font-size: 1.15rem; }
 .ayuda[aria-expanded="true"] { color: var(--tema-primary-color); }
 .motivo { grid-column: 1 / -1; margin: -.15rem 0 .45rem 1.95rem; font-size: .8125rem; line-height: 1.4; color: var(--apagado); }
+.abrelo { grid-column: 1 / -1; display: flex; align-items: center; gap: .4rem; margin: -.45rem 0 .2rem 1.95rem; min-height: 2.1rem; text-align: left;
+  font-size: .8125rem; line-height: 1.35; color: var(--tema-primary-color); }
+.abrelo .simbolo { font-size: 1rem; }
+.respuesta + .abrelo, .abrelo + .abrelo { margin: -.55rem 0 .2rem 1.55rem; }
 
 .boton { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; font-size: .875rem; }
 .pie-tarjeta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-bottom: -.5rem; }
 #plan .boton { margin-bottom: -.5rem; }
 #plan .respuesta + .boton { margin: -.95rem 0 0 1.55rem; }
-.segmentos button:active, .boton:active, .vista:active, .ayuda:active, #barra button:active { opacity: .6; }
+.segmentos button:active, .boton:active, .vista:active, .ayuda:active, .abrelo:active, #barra button:active, .visor header button:active { opacity: .6; }
 
 .buscar, .cuentame { display: flex; align-items: center; gap: .5rem; padding: 0 .6rem; min-height: 2.5rem; margin-bottom: .2rem;
   background: var(--tema-secondary-background-color); border: 1px solid var(--tema-border-color);
@@ -148,6 +152,22 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--arri
   border-top: 1px solid var(--rejilla); }
 .fila:first-child { border-top: 0; }
 .fila .simbolo { font-size: 1.3rem; color: var(--tinta-2); }
+
+/* ---- «En tus carpetas» */
+.doc { border-top: 1px solid var(--rejilla); }
+.docs > .doc:first-child, .rotulo + .doc { border-top: 0; }
+.doc > button { display: flex; align-items: center; gap: .5rem; width: 100%; min-height: 2.9rem; text-align: left; font-size: .9rem; }
+.doc-titulo { flex: 1; min-width: 0; padding: .5rem 0; line-height: 1.35; overflow-wrap: anywhere; }
+.doc-cuando { color: var(--apagado); font-size: .8rem; white-space: nowrap; }
+.doc .simbolo { font-size: 1.2rem; color: var(--apagado); }
+.doc-mas { padding-bottom: .75rem; font-size: .8125rem; line-height: 1.45; color: var(--tinta-2); overflow-wrap: anywhere; }
+.doc-mas p, .doc-mas ul { margin: 0 0 .45rem; }
+.doc-mas ul { padding-left: 1.1rem; }
+.doc-mas .donde { margin: 0; color: var(--apagado); }
+.doc-mas .boton { display: flex; margin: -.35rem 0 .1rem; min-height: 2.5rem; text-align: left; color: var(--tema-primary-color); }
+.doc-mas .boton .simbolo { color: inherit; }
+#carpetas .buscar { margin-top: .6rem; }
+.vale { padding: .2rem .35rem; color: var(--tema-primary-color); font-weight: 600; }
 
 #mensaje { position: fixed; z-index: 3; left: 1rem; right: 1rem; bottom: calc(var(--abajo) + var(--barra) + .75rem);
   max-width: 24rem; margin: 0 auto; padding: .8rem 1rem; box-sizing: border-box; border-radius: var(--tema-base-radius);
@@ -234,3 +254,42 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--arri
   font-weight: 600; display: flex; align-items: center; justify-content: center; gap: .5rem; }
 .boton-lleno:active, .boton-lleno:disabled { opacity: .6; }
 .fallo, .conectar .fallo { margin: .7rem 0 0; font-size: .9rem; line-height: 1.4; color: var(--serio); }
+
+/* ---- El visor: un archivo de tus carpetas, a pantalla completa (js/visor.js) */
+.visor { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; box-sizing: border-box;
+  background: var(--tema-background-color); color: inherit; }
+.visor[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.visor header { display: flex; align-items: center; gap: .15rem; padding: var(--arriba) .35rem 0; background: var(--tema-lateral-background-color);
+  border-bottom: 1px solid var(--tema-border-color); }
+.visor header button { flex: 0 0 auto; display: grid; place-items: center; width: 2.9rem; height: 2.9rem; }
+.visor header .simbolo { font-size: 1.45rem; }
+.visor-titulo { flex: 1; min-width: 0; line-height: 1.25; }
+.visor-titulo b, .visor-titulo span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.visor-titulo b { font-size: .95rem; font-weight: 600; }
+.visor-titulo span { font-size: .75rem; color: var(--apagado); font-variant-numeric: tabular-nums; }
+.visor-cuerpo { grid-row: 2; grid-column: 1; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; }
+.visor-cuerpo iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.hojas { width: 100%; padding-bottom: var(--abajo); }
+.hoja { margin-bottom: 2%; background: #fff; }                /* lo mismo que HUECO, en js/visor.js */
+.hoja > canvas, .hoja > img { display: block; width: 100%; height: 100%; }
+.hoja > p { margin: 0; padding: 1rem; color: #444; font-size: .875rem; }
+.visor-indice { grid-row: 2; grid-column: 1; z-index: 1; overflow: auto; overscroll-behavior: contain; background: var(--tema-background-color);
+  padding: .4rem 0 calc(var(--abajo) + 1rem); }
+.visor-indice button { display: block; width: 100%; box-sizing: border-box; text-align: left; font-size: .875rem; line-height: 1.35;
+  padding: .55rem 1rem .55rem calc(1rem + var(--nivel) * .9rem); border-top: 1px solid var(--rejilla); }
+.visor-indice button[style*="nivel:0"] { font-weight: 600; }
+.visor-indice b { color: #4ade80; }                            /* en verde, los que tienes que hacer, como en tus apuntes */
+.visor-aviso { display: grid; place-content: center; justify-items: center; gap: .5rem; height: 100%; padding: 0 2rem; text-align: center; color: var(--tinta-2); }
+.visor-aviso .simbolo { font-size: 2.2rem; }
+.visor-aviso p { margin: 0; font-variant-numeric: tabular-nums; }
+.visor-texto { padding: 1rem 1.1rem calc(var(--abajo) + 2rem); font-size: .95rem; line-height: 1.55; overflow-wrap: anywhere; }
+.visor-texto h1, .visor-texto h2, .visor-texto h3, .visor-texto h4 { margin: 1.3rem 0 .4rem; font-size: 1.15rem; line-height: 1.3; }
+.visor-texto h1 { font-size: 1.4rem; margin-top: 0; }
+.visor-texto h4 { font-size: 1rem; }
+.visor-texto p, .visor-texto ul, .visor-texto pre, .visor-texto .tabla { margin: 0 0 .7rem; }
+.visor-texto ul { padding-left: 1.2rem; }
+.visor-texto pre, .visor-texto .tabla { overflow-x: auto; }
+.visor-texto pre, .visor-texto code { font-family: "IBM Plex Mono", monospace; font-size: .85em; }
+.visor-texto table { border-collapse: collapse; font-size: .85rem; }
+.visor-texto td { border: 1px solid var(--tema-border-color); padding: .3rem .5rem; vertical-align: top; }
+.visor-texto hr { border: 0; border-top: 1px solid var(--tema-border-color); margin: 1.2rem 0; }
