@@ -5,7 +5,7 @@ import { escapar, simbolo } from "./componentes.js";
 import * as misDatos from "./datos.js";
 
 const TIPOS = { pdf: "application/pdf", html: "text/html", htm: "text/html", md: "text/markdown", txt: "text/plain", jpg: "image/jpeg", jpeg: "image/jpeg",
-  heic: "image/heic", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  png: "image/png", webp: "image/webp", gif: "image/gif", heic: "image/heic", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation" };
 const extension = (nombre) => nombre.split(".").pop().toLowerCase();
 export const esFoto = ([, , nombre]) => (TIPOS[extension(nombre ?? "")] ?? "").startsWith("image/");
@@ -38,6 +38,19 @@ export function apartado(indice, texto) {
     : desde >= 0 && indice.find((x, n) => n > desde && x.titulo.startsWith(suyo));
   const suNombre = (x) => normal(x.titulo.replace(/ (imprescindible|si te sobra tiempo|te lo puedes saltar)$/, "").replace(/^[^\p{L}]*/u, ""));
   return deNumero || indice.filter((x) => suNombre(x).length > 8 && dice.includes(` ${suNombre(x)} `)).sort((a, b) => suNombre(b).length - suNombre(a).length)[0];
+}
+
+/** El apartado número `n` de los que dice el PC que tiene un PDF (`dentro`). Están en el mismo orden que en el PDF, aunque allí haya más, así que se
+    busca uno detrás de otro: «Teoría» sale en cada tema. El PC les pone el orden («1.º …»), lo que tienen debajo («… (9)») y puede que los corte («…»). */
+export function elDelIndice(indice, dentro, n) {
+  const dichos = dentro.split(" | ").map((x) => x.replace(/^\d+\.º /, ""));
+  let va = -1, sale = -1;
+  for (const [k, dicho] of dichos.slice(0, n + 1).entries()) {
+    const suyos = [dicho, dicho.replace(/ \(\d+\)$/, "")].map(normal), corto = dicho.endsWith("…") && suyos[0];
+    sale = indice.findIndex((x, i) => i > va && (suyos.includes(normal(x.titulo)) || corto && normal(x.titulo).startsWith(corto)));
+    if (sale >= 0) va = sale;
+  }
+  return indice[sale] ?? apartado(indice, dichos[n] ?? "");
 }
 
 // ------------------------------------------------------------------------------------ unas hojas, una debajo de otra
@@ -153,7 +166,8 @@ async function pdf(visor, blob) {
     const n = typeof a[0] === "object" ? await doc.getPageIndex(a[0]) : a[0], [, , , altura] = paginas[n].view, y = a[1]?.name === "XYZ" ? a[3] : a[1]?.name === "FitH" ? a[2] : null;
     return n + (y === null || y === undefined ? 0 : Math.max(0, Math.min(0.98, 1 - (y + 8) / altura)));
   };
-  const pedido = visor.busca ? apartado(indice, visor.busca) : null, suyo = pedido ? await sitio(pedido).catch(() => null) : null;
+  const pedido = visor.apartado >= 0 ? elDelIndice(indice, visor.d.dentro, visor.apartado) : visor.busca ? apartado(indice, visor.busca) : null;
+  const suyo = pedido ? await sitio(pedido).catch(() => null) : null;
   const hecho = hojas(visor.cuerpo, todas, { empieza: suyo ?? visor.sitio ?? 0, alMoverse(x) { visor.pagina(`Página ${Math.floor(x) + 1} de ${todas.length}`); visor.recuerda(x); } });
   visor.alCerrar(hecho.cerrar);
   if (!indice.length) return;
@@ -233,9 +247,9 @@ async function compartir(blob, nombre, avisar) {
   setTimeout(() => URL.revokeObjectURL(enlace.href), 60e3);
 }
 
-/** Abre un documento de tus carpetas. `cual`: de los que tiene, uno, o «fotos». `busca`: lo que dice de él un ejercicio, para ir al apartado en
-    el que está. */
-export async function abrir(d, { cual = 0, busca = "", avisar = () => {} } = {}) {
+/** Abre un documento de tus carpetas. `cual`: de los que tiene, uno, o «fotos». Para ir derecho a una parte: `apartado`, qué número hace en su índice
+    (`d.dentro`), o `busca`, lo que dice de él un ejercicio. */
+export async function abrir(d, { cual = 0, apartado: parte = -1, busca = "", avisar = () => {} } = {}) {
   const suyos = d.archivos ?? [], uno = suyos[cual], nombre = uno?.[2]?.split("/").pop() ?? d.ruta.split("/").pop(), id = `${d.id}|${cual}`;
   const ventana = document.createElement("dialog"), cierres = [], alto = new AbortController(); // `alto` corta lo que se esté bajando
   ventana.className = "visor";
@@ -247,7 +261,7 @@ export async function abrir(d, { cual = 0, busca = "", avisar = () => {} } = {})
     + `<div class="visor-cuerpo"></div><nav class="visor-indice" aria-label="Índice" hidden></nav>`;
   const [boton, cuerpo, indice] = [(x) => ventana.querySelector(`[data-visor=${x}]`), ventana.querySelector(".visor-cuerpo"), ventana.querySelector(".visor-indice")];
   const di = (simbolo_, texto_) => { cuerpo.innerHTML = `<div class="visor-aviso">${simbolo(simbolo_)}<p>${escapar(texto_)}</p></div>`; };
-  const visor = { d, cuerpo, busca, sitio: abrirCaja(SITIO)[id],
+  const visor = { d, cuerpo, apartado: parte, busca, sitio: abrirCaja(SITIO)[id],
     alCerrar: (f) => (alto.signal.aborted ? f() : cierres.push(f)), // si se ha cerrado mientras se abría, ya
     pagina(texto_) { ventana.querySelector(".visor-titulo span").textContent = texto_; },
     recuerda(sitio) { clearTimeout(visor.luego); visor.luego = setTimeout(recordar, 400, SITIO, id, Math.round(sitio * 1e4) / 1e4); },

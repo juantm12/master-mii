@@ -153,20 +153,42 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--arri
 .fila:first-child { border-top: 0; }
 .fila .simbolo { font-size: 1.3rem; color: var(--tinta-2); }
 
-/* ---- «En tus carpetas» */
-.doc { border-top: 1px solid var(--rejilla); }
-.docs > .doc:first-child, .rotulo + .doc { border-top: 0; }
-.doc > button { display: flex; align-items: center; gap: .5rem; width: 100%; min-height: 2.9rem; text-align: left; font-size: .9rem; }
-.doc-titulo { flex: 1; min-width: 0; padding: .5rem 0; line-height: 1.35; overflow-wrap: anywhere; }
-.doc-cuando { color: var(--apagado); font-size: .8rem; white-space: nowrap; }
-.doc .simbolo { font-size: 1.2rem; color: var(--apagado); }
-.doc-mas { padding-bottom: .75rem; font-size: .8125rem; line-height: 1.45; color: var(--tinta-2); overflow-wrap: anywhere; }
-.doc-mas p, .doc-mas ul { margin: 0 0 .45rem; }
-.doc-mas ul { padding-left: 1.1rem; }
-.doc-mas .donde { margin: 0; color: var(--apagado); }
-.doc-mas .boton { display: flex; margin: -.35rem 0 .1rem; min-height: 2.5rem; text-align: left; color: var(--tema-primary-color); }
-.doc-mas .boton .simbolo { color: inherit; }
-#carpetas .buscar { margin-top: .6rem; }
+/* ---- Carpetas: una pantalla por paso */
+#carpetas { display: grid; gap: .75rem; }
+#carpetas > * { min-width: 0; margin: 0; }
+.camino { display: flex; align-items: center; margin: -.35rem -.4rem -.6rem !important; overflow-x: auto; scrollbar-width: none; white-space: nowrap; font-size: .875rem; }
+.camino::-webkit-scrollbar { display: none; }
+.camino button { flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 2.6rem; padding: 0 .4rem; color: var(--tema-primary-color); }
+.camino .simbolo { font-size: 1.15rem; }
+.camino i { font-style: normal; color: var(--apagado); }
+.asignaturas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; margin-bottom: .6rem; }
+.asignaturas button { display: grid; align-content: start; justify-items: start; min-height: 5.6rem; padding: .8rem; text-align: left; line-height: 1.4;
+  background: var(--superficie); border: 1px solid var(--tema-border-color); border-radius: .9rem; }
+.asignaturas b { font-size: 1.15rem; font-weight: 600; }
+.asignaturas .punto { margin-right: .4rem; }
+#carpetas small { font-size: .78rem; color: var(--apagado); font-variant-numeric: tabular-nums; }
+#carpetas em { font-style: normal; font-size: .75rem; font-weight: 600; color: var(--tema-primary-color); white-space: nowrap; }
+#carpetas .lista { padding: .15rem 1rem; }
+.lista > * + * { border-top: 1px solid var(--rejilla); }
+.sitio { display: flex; align-items: center; gap: .7rem; width: 100%; min-height: 3.1rem; text-align: left; line-height: 1.35; }
+.sitio > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: .7rem; min-height: 3.1rem; text-align: left; }
+.sitio span:not(.simbolo) { flex: 1; min-width: 0; padding: .5rem 0; overflow-wrap: anywhere; }
+.sitio b { display: block; font-weight: 400; font-size: .93rem; }
+.sitio span > small { display: block; }
+.sitio span > small > em { margin-left: .5rem; }
+.sitio .simbolo { font-size: 1.35rem; color: var(--tinta-2); }
+.sitio > .simbolo:last-child { font-size: 1.2rem; color: var(--apagado); margin: 0 -.3rem 0 -.35rem; }
+.sitio > .ayuda { align-self: stretch; width: 2.6rem; margin-right: -.3rem; }
+.sitio > .ayuda .simbolo { color: inherit; font-size: 1.15rem; }
+.sitio button:disabled { opacity: .5; }
+.apartado { display: flex; align-items: baseline; gap: .45rem; box-sizing: border-box; width: 100%; margin: 0; padding: .35rem 0 .35rem 2.05rem; text-align: left; font-size: .8125rem;
+  line-height: 1.35; color: var(--tinta-2); overflow-wrap: anywhere; }
+.apartado .simbolo { font-size: .95rem; color: var(--apagado); transform: translateY(.1rem); }
+button.apartado .simbolo, .sitio + button.apartado, .sitio ~ button.apartado { color: var(--tema-primary-color); }
+.archivo > .apartado:last-child { padding-bottom: .7rem; }
+.detalle { padding-bottom: .7rem; font-size: .8125rem; line-height: 1.45; color: var(--tinta-2); overflow-wrap: anywhere; }
+.detalle > p:not(.apartado) { margin: 0 0 .4rem 2.05rem; }
+.sitio:active, .sitio > button:active, .asignaturas button:active, .camino button:active, button.apartado:active { opacity: .6; }
 .vale { padding: .2rem .35rem; color: var(--tema-primary-color); font-weight: 600; }
 
 #mensaje { position: fixed; z-index: 3; left: 1rem; right: 1rem; bottom: calc(var(--abajo) + var(--barra) + .75rem);

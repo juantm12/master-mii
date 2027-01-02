@@ -3,7 +3,6 @@
 import { DIAS_CAMBIOS, DIAS_PLAZOS, ESTADO_FUENTE, GRUPOS, MATERIAL, TIPOS } from "../generado/escritorio.js";
 import { POR_SIGLA, boton, cabecera, chip, escapar, estado, punto, segmentos, simbolo, tarjeta, urgencia }
   from "./componentes.js";
-import * as carpetas from "./carpetas.js";
 import { cronograma, detalle, marcaDe } from "./cronograma.js";
 import { EVALUACION, deAquiA, diaCompleto, listar, proximo } from "./eventos.js";
 import { corta, cuando, diaSemana, diasEntre, hora, larga, leer, masDias, mayuscula } from "./fechas.js";
@@ -167,7 +166,6 @@ export function montar(raiz, datos, ahora, avisar, { anotar = null, planAlDia = 
     + tarjetaClases(deAquiA(datos.eventos, 7, hoy, ["clase"]))
     + agenda(datos.eventos, hoy)
     + '<section class="tarjeta-app" id="plan"></section>'
-    + '<section class="tarjeta-app" id="carpetas"></section>'
     + '<section class="tarjeta-app" id="novedades"><div class="etiqueta"><span>Novedades</span><span id="cuantas"></span></div>'
     + `<div id="filtros"></div><label class="buscar">${simbolo("search")}<input type="search" placeholder="Buscar" `
     + 'aria-label="Buscar en las novedades" autocomplete="off" autocorrect="off" enterkeyhint="search"></label>'
@@ -229,7 +227,6 @@ export function montar(raiz, datos, ahora, avisar, { anotar = null, planAlDia = 
   };
   $("#novedades .buscar input").oninput = (e) => { vista.buscar = e.target.value; pintarLista(); };
   const { ocupado } = plan.montar($("#plan"), datos, hoy, avisar, anotar, planAlDia);
-  carpetas.montar($("#carpetas"), datos.documentos, hoy, avisar);
   pintarNovedades();
   pintarGrafico();
   return { redibujar: pintarGrafico, ocupado }; // al girar o cambiar el ancho, solo el gráfico depende de él

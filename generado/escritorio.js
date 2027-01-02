@@ -41,6 +41,10 @@ export const PESTANAS = [
     "nombre": "Horario"
   },
   {
+    "icono": "folder_open",
+    "nombre": "Carpetas"
+  },
+  {
     "icono": "school",
     "nombre": "Asignatura"
   },

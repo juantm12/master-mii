@@ -1,6 +1,7 @@
-// La app: la barra de abajo (las siete pestañas del PC: cuatro, y las otras tres en «Más») y qué pantalla se ve.
+// La app: la barra de abajo (las ocho pestañas del PC: cuatro, y las otras cuatro en «Más») y qué pantalla se ve.
 // Sin clave enseña Hoy con datos inventados; con ella, los de verdad: primero la copia guardada y, en cuanto llega, lo último.
 import { PESTANAS } from "../generado/escritorio.js";
+import * as carpetas from "./carpetas.js";
 import * as compartido from "./compartido.js";
 import { aviso, boton, cabecera, escapar, pendiente, simbolo } from "./componentes.js";
 import * as conectar from "./conectar.js";
@@ -11,7 +12,7 @@ import * as gemini from "./gemini.js";
 import * as horario from "./horario.js";
 import * as hoy from "./hoy.js";
 
-const VERSION = "0.8";
+const VERSION = "0.9";
 const MAS = { icono: "more_horiz", nombre: "Más" };
 const BARRA = [...PESTANAS.slice(0, 4), MAS];
 const EN_MAS = PESTANAS.slice(4);
@@ -20,7 +21,6 @@ const FRESCO = 2 * 60e3; // y antes de preguntarle a la IA, si hace más de dos 
 const CADA_PLAN = 30e3, ENSEGUIDA = 300; // ms: el plan se junta con el del PC al volver, mientras la miras y al poco de tocar algo
 const LLEGAN = { // qué traerá cada pestaña y cuándo: el plan acordado
   Asignatura: ["Fase 2", "La ficha de cada asignatura: temas y su peso, cómo se evalúa, temario del Campus y plazos."],
-  Apuntes: ["Fase 2", "Tus apuntes ya analizados, por temas, para leerlos en el móvil."],
 };
 
 const pantalla = document.getElementById("pantalla");
@@ -131,13 +131,19 @@ async function pintarHoy() {
   dia = iso(ahora);
 }
 
+/** Lo que se ve en una pestaña que sin tus datos no tiene nada que enseñar. */
+const sinDatos = (nombre, lema) => { pantalla.innerHTML = cabecera(nombre, lema) + `<div class="tarjeta-app invitacion">${boton("conectar", "link", "Conecta tus datos de verdad")}</div>`; };
+
+function pintarCarpetas() {
+  const copia = misDatos.copia(), documentos = copia?.pc.documentos ?? [];
+  if (!copia) return sinDatos("Carpetas", "Las de tu PC, para abrirlas aquí");
+  if (documentos.length) { montada = carpetas.montar(pantalla, documentos, copia.pc.sin ?? [], new Date(), avisar); return; }
+  pantalla.innerHTML = cabecera("Carpetas", "Las de tu PC, para abrirlas aquí") + aviso("sync", "Tu PC todavía no ha mandado lo que hay en ellas. Lo manda solo, cuando está encendido.");
+}
+
 function pintarHorario() {
   const copia = misDatos.copia();
-  if (!copia) {
-    pantalla.innerHTML = cabecera("Horario", "Tu semana de clases, igual que en el PC") + `<div class="tarjeta-app invitacion">`
-      + `${boton("conectar", "link", "Conecta tus datos de verdad")}</div>`;
-    return;
-  }
+  if (!copia) return sinDatos("Horario", "Tu semana de clases, igual que en el PC");
   const escenario = misDatos.mio().escenario ?? copia.pc.horario.escenario;
   horario.montar(pantalla, { ...copia.pc.horario, escenario }, new Date(), (nuevo) => misDatos.guardarMio({ escenario: nuevo }));
 }
@@ -179,6 +185,7 @@ async function ir(nombre) {
   actual = nombre;
   montada = null;
   pantalla.onclick = null;
+  carpetas.irse();
   for (const b of barra.children) {
     if (b.dataset.pestana === nombre) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
@@ -191,6 +198,7 @@ async function pintar() {
   porPintar = false;
   if (actual === "Hoy") await pintarHoy();
   else if (actual === "Horario") pintarHorario();
+  else if (actual === "Carpetas") pintarCarpetas();
   else if (actual === "Más") pintarMas();
   else if (actual === "Conectar") conectar.tusDatos(pantalla, () => { fallo = ""; mirado = Date.now(); avisar("Conectado"); ir("Hoy"); });
   else if (actual === "Juntar") conectar.elPlan(pantalla, () => { avisar("Conectado: ya es el mismo plan"); ir("Hoy"); });
@@ -214,7 +222,7 @@ async function actualizar({ aMano = false } = {}) {
   let cambia = false;
   try { cambia = await misDatos.traer(); fallo = ""; } catch (error) { fallo = error.message; }
   if (aMano) avisar(fallo || (cambia ? "Datos actualizados" : "Ya tenías lo último"));
-  if (!(cambia || antes !== fallo || aMano) || !["Hoy", "Horario", "Más"].includes(actual)) return;
+  if (!(cambia || antes !== fallo || aMano) || !["Hoy", "Horario", "Carpetas", "Más"].includes(actual)) return;
   if (montada?.ocupado()) porPintar = true;
   else await repintar();
 }
@@ -235,7 +243,8 @@ barra.innerHTML = BARRA.map((p) => `<button type="button" data-pestana="${escapa
 barra.addEventListener("click", (toque) => {
   const elegida = toque.target.closest("button")?.dataset.pestana;
   if (!elegida) return;
-  if (elegida === actual) scrollTo({ top: 0, behavior: "smooth" }); // como en las demás apps del iPhone
+  if (elegida === actual && actual === "Carpetas") carpetas.volverAlPrincipio(); // como en las demás apps del iPhone
+  else if (elegida === actual) scrollTo({ top: 0, behavior: "smooth" });
   else ir(elegida);
 });
 // el iPhone deja las apps dormidas días enteros: al volver, si ya es otro día se rehace, y se mira si hay algo nuevo
