@@ -1,5 +1,6 @@
-// Las pantallas para pegar una clave: la de GitHub, que trae tus datos (caduca al año), y la de Google, para que una IA te organice el
-// plan. Cada una hace falta una sola vez, y se queda en este iPhone.
+// Las pantallas para pegar una clave: la de GitHub que trae tus datos, la del plan, para que sea el mismo en el PC (las dos caducan al
+// año), y la de Google, para que te lo organice una IA. Cada una hace falta una sola vez, y se queda en este iPhone.
+import * as compartido from "./compartido.js";
 import { cabecera, escapar, simbolo } from "./componentes.js";
 import * as misDatos from "./datos.js";
 import * as gemini from "./gemini.js";
@@ -44,6 +45,19 @@ export const tusDatos = (raiz, alConectar) => montar(raiz, {
   clave: "Clave de GitHub", muestra: "github_pat_…", probar: misDatos.traer,
   pie: "La clave solo permite leer, y solo ese repositorio. Se guarda en este iPhone y no se manda a nadie más que a GitHub. Si pierdes el "
     + "móvil, bórrala en GitHub y deja de valer.",
+}, alConectar);
+
+export const elPlan = (raiz, alConectar) => montar(raiz, {
+  titulo: "El mismo plan en el PC",
+  para: "Lo que hagas en el plan saldrá también en el PC, y al revés. Para eso, este iPhone necesita otra clave, que solo creas tú.",
+  pasos: [`${enlace(compartido.CREAR_CLAVE, "Abre GitHub")} y entra con tu cuenta. El formulario ya sale casi relleno. Si te pide confirmar que eres `
+    + "tú, te manda un código al correo.",
+    "En <b>Repository access</b>, elige <b>Only select repositories</b> y marca solo <b>mi-plan</b>.",
+    "Abajo del todo, toca <b>Generate token</b> y copia la clave. Empieza por «github_pat_».",
+    "Vuelve aquí y pégala:"],
+  clave: "Clave del plan", muestra: "github_pat_…", probar: (clave) => compartido.conectar(clave, misDatos.copia().pc),
+  pie: "La clave deja leer y escribir, pero solo en «mi-plan», un repositorio privado tuyo que no tiene nada más que el plan. Se guarda en este "
+    + "iPhone y no se manda a nadie más que a GitHub. Si pierdes el móvil, bórrala en GitHub y deja de valer.",
 }, alConectar);
 
 export const laIA = (raiz, alConectar) => montar(raiz, {

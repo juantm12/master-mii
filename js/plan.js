@@ -47,8 +47,9 @@ const organizame = (accion, listo = true) => `<button type="button" class="boton
   + `${simbolo("auto_awesome")}<span>Organízame</span></button>`;
 const falta = (que) => `<p class="falta">${escapar(FALTA[que])}</p>`;
 
-/** Dibuja el plan en `raiz` y atiende sus botones. `anotar`, con los datos de verdad, guarda lo que marcas y organizas. */
-export function montar(raiz, datos, hoy, avisar, anotar) {
+/** Dibuja el plan en `raiz` y atiende sus botones. `anotar`, con los datos de verdad, guarda lo que marcas y organizas; `planAlDia` trae lo
+    último que haya cambiado en el PC. */
+export function montar(raiz, datos, hoy, avisar, anotar, planAlDia) {
   const dia = iso(hoy), $ = (selector) => raiz.querySelector(selector), examenes = {};
   /** El día del próximo examen de esa asignatura, o null. */
   const examen = (sigla) => (examenes[sigla] ??= [proximo(datos.eventos.filter((e) => e.sigla === sigla), ["examen", "parcial"], hoy)
@@ -147,9 +148,11 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
     : `${cuadro(texto, invita, conIA() ? "send" : "done")}<div id="${id}">${debajo()}</div>`);
   /** Sin clave, la invitación a ponerla. */
   const invitaIA = () => (gemini.hayClave() ? "" : boton("ia", "auto_awesome", "Que me organice una IA, gratis"));
+  /** Y si el plan aún va por su lado, a que sea el mismo que el del PC. */
+  const invitaPc = () => (datos.compartido === false ? boton("juntar", "sync", "Que salga también en el PC") : "");
 
   const pregunta = (p) => `<div class="etiqueta"><span>Plan del Día</span></div><p class="pregunta">${p.cambia ? "¿Qué cambio?" : "¿Qué vas a estudiar?"}</p>`
-    + `${respuesta()}${escribele(p.texto, "Cuéntamelo a tu manera…", "campos", () => campos(p))}<div class="pie-tarjeta">${invitaIA()}`
+    + `${respuesta()}${escribele(p.texto, "Cuéntamelo a tu manera…", "campos", () => campos(p))}<div class="pie-tarjeta">${invitaIA()}${invitaPc()}`
     + (contar.vivos(con()).length ? boton("cancelar", "close", "Cancelar") : boton("automatico", "shuffle", "Que lo elija la app"))
     + `${p.cambia ? boton("quitar", "delete", "Quitar este plan") : ""}</div>`;
 
@@ -188,6 +191,8 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
 
   // ---- Con la IA: se le manda, y hace lo que decida
 
+  const deTuLista = (sigla, titulo) => datos.temas?.[sigla]?.lista.flatMap((t) => t.ejercicios ?? []).find((x) => x.titulo === titulo);
+
   /** Un ejercicio, hecho ese día (null, sin hacer): en todos los planes que lo tengan y en su lista, para que otro no lo repita. */
   function apuntar(sigla, titulo, cuando) {
     for (const e of datos.encargos.filter((x) => x.sigla === sigla && x.tareas.some((t) => t.titulo === titulo))) {
@@ -195,7 +200,7 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
       else delete e.hechas[titulo];
       anotar?.({ avance: [e.id, titulo, cuando] });
     }
-    const suyo = datos.temas?.[sigla]?.lista.flatMap((t) => t.ejercicios ?? []).find((x) => x.titulo === titulo);
+    const suyo = deTuLista(sigla, titulo);
     if (!suyo) return;
     suyo.hecho = Boolean(cuando);
     anotar?.({ hecho: [sigla, titulo, cuando] });
@@ -206,6 +211,7 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
     Object.assign(vista, { pensando: texto, dicho: null, sinIA: "" });
     pintar();
     try {
+      Object.assign(datos, await planAlDia?.());
       const examenes = Object.fromEntries(Object.keys(datos.temas).map((s) => [s, proximo(datos.eventos.filter((e) => e.sigla === s),
         ["examen", "parcial"], hoy)?.inicio]).filter(([, inicio]) => inicio));
       const { respuesta, planes, hechos, quitar } = await organizar(gemini.preguntar, texto,
@@ -265,7 +271,7 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
         : ahora.some((e) => e.minutos[dia]) ? "Lo tienes todo hecho. ¡Bien!" : "Hoy toca descansar."}</div>`)
       + despues.map(dePlan).join("") + (vista.proximos ? proximos([...ahora, ...despues]) : "") + `<div class="pie-tarjeta">`
       + (!quedan ? "" : vista.proximos ? boton("menosdias", "expand_less", "Ver menos") : boton("proximos", "expand_more", "Los próximos días"))
-      + `${boton("otro", "add", "Añadir otra")}${invitaIA()}</div>${escribele(vista.cambio, "¿Cambio algo?", "previa", cambio)}`;
+      + `${boton("otro", "add", "Añadir otra")}${invitaIA()}${invitaPc()}</div>${escribele(vista.cambio, "¿Cambio algo?", "previa", cambio)}`;
   }
 
   /** Guarda los planes nuevos en vez de los que sustituyen. */
@@ -325,9 +331,10 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
     minutos: (valor) => { vista.minutos = +valor; anotar?.({ minutos: +valor }); pintar(); },
     tarea: (valor) => { // la misma tarea puede salir con 30, 60, 90 y 120 minutos: se marca en todos
       const iguales = (datos.plan ?? Object.values(datos.planes).flat()).filter((x) => String(x.id) === valor);
-      const hecha = !iguales[0].hecha;
+      const { sigla, titulo } = iguales[0], hecha = !iguales[0].hecha;
       for (const t of iguales) t.hecha = hecha;
-      anotar?.({ tarea: valor, hecha });
+      if (deTuLista(sigla, titulo)) apuntar(sigla, titulo, hecha ? dia : null); // cuenta como hecho en todas partes
+      else anotar?.({ tarea: valor, hecha });
       pintar();
     },
     motivo: (valor) => { vista.motivos.delete(valor) || vista.motivos.add(valor); pintar(); },
@@ -342,7 +349,7 @@ export function montar(raiz, datos, hoy, avisar, anotar) {
     otro: () => { Object.assign(vista, { pregunta: nueva(), dicho: null, sinIA: "" }); pintar(); },
     cancelar: () => { Object.assign(vista, { pregunta: null, dicho: null, sinIA: "" }); pintar(); },
     mandar,
-    deshacer: () => { avisar("Como estaba antes"); anotar?.({ deshacer: true }); },
+    deshacer: () => anotar?.({ deshacer: true }),
     automatico: () => { vista.pregunta = null; datos.automatico = true; anotar?.({ automatico: dia }); pintar(); },
     cambiar: (valor) => {
       Object.assign(vista, { pregunta: nueva(con().encargos.find((e) => e.id === valor)), dicho: null, sinIA: "" });

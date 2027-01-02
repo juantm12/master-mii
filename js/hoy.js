@@ -80,10 +80,8 @@ export function estadoDiario(diario, ahora) {
   const momento = leer(diario.fecha);
   const dia = ["hoy", "ayer"][diasEntre(momento, ahora)] ?? corta(momento);
   const partes = [`Último escaneo automático: ${dia} a las ${hora(momento)}`];
-  for (const [nombre, clave] of [["Campus", "campus"], ["Wuolah", "wuolah"], ["Correo", "correo"]]) {
-    const como = diario[clave];
-    if (clave === "correo" && (como == null || como === "desactivado")) continue; // el correo, desde que se mira
-    partes.push(`${nombre} ${ESTADO_FUENTE[como] ?? como ?? "¿?"}`);
+  for (const [nombre, clave] of [["Campus", "campus"], ["Wuolah", "wuolah"]]) {
+    partes.push(`${nombre} ${ESTADO_FUENTE[diario[clave]] ?? diario[clave] ?? "¿?"}`);
   }
   if (diario.publicado === "error") partes.push("no se ha podido publicar en GitHub");
   return partes.join(" · ");
@@ -149,8 +147,8 @@ function lista(novedades, vista) {
 // ---- La pantalla
 
 /** Dibuja Hoy en `raiz` y atiende sus botones. `avisar` enseña un mensaje breve abajo; `anotar`, con los datos de
-    verdad, guarda lo que marcas; `nota` es lo que va en azul arriba. */
-export function montar(raiz, datos, ahora, avisar, { anotar = null, nota = "" } = {}) {
+    verdad, guarda lo que marcas; `planAlDia` trae lo último del plan del PC; `nota` es lo que va en azul arriba. */
+export function montar(raiz, datos, ahora, avisar, { anotar = null, planAlDia = null, nota = "" } = {}) {
   const hoy = masDias(ahora, 0);
   const examen = proximo(datos.eventos, ["examen", "parcial"], hoy);
   const entregas = deAquiA(datos.eventos, DIAS_PLAZOS + 1, hoy, ["entrega"]); // hasta el día 14 incluido
@@ -228,7 +226,7 @@ export function montar(raiz, datos, ahora, avisar, { anotar = null, nota = "" } 
     pintarGrafico();
   };
   $(".buscar input").oninput = (e) => { vista.buscar = e.target.value; pintarLista(); };
-  const { ocupado } = plan.montar($("#plan"), datos, hoy, avisar, anotar);
+  const { ocupado } = plan.montar($("#plan"), datos, hoy, avisar, anotar, planAlDia);
   pintarNovedades();
   pintarGrafico();
   return { redibujar: pintarGrafico, ocupado }; // al girar o cambiar el ancho, solo el gráfico depende de él

@@ -19,11 +19,12 @@ const guardar = (caja, valor) => localStorage.setItem(caja, JSON.stringify(valor
 
 export const hayClave = () => localStorage.getItem(CLAVE) !== null;
 export const copia = () => abrir(COPIA, null);
-/** Lo que marcas en el iPhone (tareas hechas, novedades vistas, tu horario, tus planes): de momento, solo se queda aquí.
-    De los planes que vienen del PC: lo que has hecho aquí (`avance`) y los que has quitado o cambiado (`quitados`).
+/** Lo que marcas en el iPhone (tareas hechas, novedades vistas, tu horario, tus planes). Con el plan conectado con el PC (`compartido`,
+    en compartido.js), en `encargos` y en `hechos` está lo de los dos. Sin conectar, lo tuyo se queda aquí, y de los planes que
+    vienen del PC se guarda lo que has hecho en ellos (`avance`) y los que has quitado o cambiado (`quitados`).
     `hechos`: {sigla: {ejercicio: día}}, lo que ya has hecho de tu lista, para que otro plan no lo repita. */
 export const mio = () => ({ hechas: {}, vistas: [], minutos: null, escenario: null, encargos: [], avance: {}, quitados: [],
-  hechos: {}, automatico: null, ...abrir(MIO, {}) });
+  hechos: {}, automatico: null, compartido: false, ...abrir(MIO, {}) });
 export const guardarMio = (cambios) => guardar(MIO, { ...mio(), ...cambios });
 
 export function olvidar() {
@@ -114,7 +115,7 @@ function ultimoEscaneo(pc, nube) {
 
 /** Tus planes: los del PC, con lo que has hecho aquí, y los que has montado en el iPhone. Si chocan dos de la misma asignatura, uno
     de cada sitio, vale el último: su id empieza por cuándo se hizo. */
-function juntarEncargos(pc, { encargos = [], avance = {}, quitados = [] }) {
+export function juntarEncargos(pc, { encargos = [], avance = {}, quitados = [] }) {
   const delPc = (pc.encargos ?? []).filter((e) => !quitados.includes(e.id)).map((e) => ({ ...e,
     hechas: Object.fromEntries(Object.entries({ ...e.hechas, ...avance[e.id] }).filter(([, dia]) => dia)) }));
   const todos = [...delPc, ...encargos.map((e) => ({ ...e, hechas: { ...e.hechas } }))];
@@ -131,7 +132,8 @@ export function resolver({ pc, nube, acumuladas }, marcas, ahora) {
   const modos = (marcas.escenario ?? pc.horario.escenario).modos;
   const asiste = asistencia(pc.horario, modos);
   const fuera = new Set([...pc.vistas, ...marcas.vistas]), delPc = new Set(pc.novedades.map((n) => n.id));
-  const hechas = new Set(marcas.hechas[hoy] ?? []);
+  const hechas = new Set(marcas.hechas[hoy] ?? []), deLista = (t) => marcas.hechos?.[t.sigla]?.[t.titulo]; // los de tu lista valen en todas partes
+  const hecha = (t) => (deLista(t) === undefined ? hechas.has(`${t.sigla}|${t.titulo}`) : deLista(t) === hoy);
   const minutos = marcas.minutos ?? pc.minutos;
   const eventos = mandaLaNube(pc, nube) ? juntarPlazos(pc.eventos, nube) : pc.eventos;
   // el plan lo calculó el PC: fuera las entregas que ya no están pendientes
@@ -142,12 +144,13 @@ export function resolver({ pc, nube, acumuladas }, marcas, ahora) {
     eventos: eventos.map((e) => ({ ...e, asiste: asiste(e) })),
     minutos,
     planes: Object.fromEntries(Object.entries(pc.planes[hoy] ?? {}).map(([m, tareas]) =>
-      [m, tareas.filter((t) => !yaNo.has(`${t.sigla}|${t.titulo}`)).map((t) => ({ ...t, id: `${t.sigla}|${t.titulo}`, hecha: hechas.has(`${t.sigla}|${t.titulo}`) }))])),
+      [m, tareas.filter((t) => !yaNo.has(`${t.sigla}|${t.titulo}`)).map((t) => ({ ...t, id: `${t.sigla}|${t.titulo}`, hecha: hecha(t) }))])),
     novedades: [...acumuladas.filter((n) => !delPc.has(n.id)), ...pc.novedades].filter((n) => !fuera.has(n.id))
       .sort((a, b) => prioridad(a) - prioridad(b)),
     temas: conLoHecho(pc.temas ?? null, marcas.hechos),
     sin: pc.sin ?? [],
-    encargos: juntarEncargos(pc, marcas),
+    encargos: marcas.compartido ? marcas.encargos.map((e) => ({ ...e, hechas: { ...e.hechas } })) : juntarEncargos(pc, marcas),
+    compartido: Boolean(marcas.compartido),
     automatico: marcas.automatico === hoy,
     cambios: pc.cambios,
     viejo: diasEntre(leer(pc.generado), ahora),
